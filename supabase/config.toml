@@ -1,4 +1,4 @@
-# Supabase CLI configuration for the live project "UHM Launcher".
+# Supabase CLI configuration for the UHM Telegram bot (lives in the Supabase project "UHM Launcher").
 # project ref: ewjvnqlqacljflvjbpbv (region us-east-1)
 # Only settings that matter for deploying are listed; everything else uses CLI defaults.
 project_id = "ewjvnqlqacljflvjbpbv"
@@ -8,12 +8,6 @@ major_version = 17
 
 # All Edge Functions are called by Telegram webhooks or pg_cron with their own
 # shared-secret headers, so Supabase JWT verification is disabled for every one.
-[functions.api]
-verify_jwt = false
-
-[functions.update-key-broker]
-verify_jwt = false
-
 [functions.uhm-admin-dashboard]
 verify_jwt = false
 

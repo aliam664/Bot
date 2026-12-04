@@ -18,6 +18,13 @@ Optional:
   SKIP_SEED=1             do not export seed data
   SKIP_FUNCTIONS=1        do not download Edge Functions
 
+Scope: ONLY the Telegram bot is exported.
+  * Edge Functions whose slug starts with "uhm-" (the UHM Launcher's `api` and
+    `update-key-broker` are skipped).
+  * Migrations that only touch the launcher schema `uhm.` are replaced by a one-line
+    placeholder so the migration history stays aligned with the live database.
+  * No user data: tables with messages, members, bookings, scores, analytics... are never
+    exported. Only reference/content tables listed in SEED_TABLES are.
 No secret values are ever written to disk: only secret names.
 """
 from __future__ import annotations
@@ -26,6 +33,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +46,15 @@ SUPA = ROOT / "supabase"
 API = "https://api.supabase.com/v1"
 TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
 REF = os.environ.get("SUPABASE_PROJECT_REF", "ewjvnqlqacljflvjbpbv").strip()
+
+BOT_FUNCTION_PREFIX = "uhm-"
+BOT_SECRET_PREFIXES = ("TELEGRAM_", "UHM_JOB_SECRET", "UHM_FUN_", "SUPABASE_")
+
+# Tables that contain user data and must never be exported (safety net).
+NEVER_EXPORT = re.compile(
+    r"(message|member|session|booking|analytics|activity|guess|vote|point|score_events|"
+    r"progress|duel|rounds|turns|matches|players|idle|cleanup|outbox|admins|rank_|seen|custom)"
+)
 
 # Reference / content tables that are safe to version (no personal data).
 # (table, page size)
@@ -106,6 +123,12 @@ def write(path: pathlib.Path, content: str) -> None:
 def sync_functions() -> list[dict]:
     log("== Edge Functions")
     items = api("GET", f"/projects/{REF}/functions") or []
+    skipped = sorted(f["slug"] for f in items if not f["slug"].startswith(BOT_FUNCTION_PREFIX))
+    if skipped:
+        log("  skipping non-bot functions: " + ", ".join(skipped))
+        for slug in skipped:
+            shutil.rmtree(SUPA / "functions" / slug, ignore_errors=True)
+    items = [f for f in items if f["slug"].startswith(BOT_FUNCTION_PREFIX)]
     meta = []
     for f in sorted(items, key=lambda x: x["slug"]):
         meta.append(
@@ -145,7 +168,8 @@ def sync_functions() -> list[dict]:
         for extra in (["--use-api"], [], ["--legacy-bundle"]):
             cmd = ["supabase", "functions", "download", slug, "--project-ref", REF, *extra]
             log("  $ " + " ".join(cmd))
-            res = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+            res = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL, timeout=600)
             has_code = target.exists() and any(
                 p.suffix in (".ts", ".tsx", ".js", ".mjs") for p in target.rglob("*")
             )
@@ -178,14 +202,24 @@ def sync_migrations() -> list[dict]:
     if mdir.exists():
         for p in mdir.glob("*.sql"):
             p.unlink()
+    launcher = 0
     for r in rows:
         stmts = r.get("statements") or []
         body = ";\n\n".join(s.rstrip().rstrip(";") for s in stmts if s and s.strip())
         if body and not body.endswith(";"):
             body += ";"
         name = r["name"] or "migration"
+        if re.search(r"\buhm\.", body) and not re.search(r"uhm_", body):
+            launcher += 1
+            r["launcher"] = True
+            body = (
+                "-- UHM Launcher migration (schema `uhm`), not part of the Telegram bot.\n"
+                "-- Intentionally omitted from this repository; it is already applied on the\n"
+                "-- live database and this placeholder only keeps the migration history aligned.\n"
+                "select 1"
+            ) + ";"
         write(mdir / f"{r['version']}_{name}.sql", body + "\n")
-    log(f"  ✓ {len(rows)} migrations")
+    log(f"  ✓ {len(rows)} migrations ({launcher} launcher placeholders)")
     return rows
 
 
@@ -195,7 +229,10 @@ def sync_snapshots() -> dict:
     snap = SUPA / "snapshots"
     out: dict = {}
 
-    jobs = sql("select jobid, jobname, schedule, active, command from cron.job order by jobid")
+    jobs = sql(
+        "select jobid, jobname, schedule, active, command from cron.job "
+        "where command !~ '\\muhm\\.' order by jobid"
+    )
     lines = [
         "-- pg_cron jobs exported from the live project (re-create with cron.schedule).",
         "-- Secrets are read from Vault at run time; no secret values are stored here.",
@@ -217,19 +254,23 @@ def sync_snapshots() -> dict:
     ext = sql("select extname, extversion from pg_extension order by extname")
     vault = sql("select name from vault.secrets order by name")
     try:
-        secrets = sorted(s["name"] for s in (api("GET", f"/projects/{REF}/secrets") or []))
+        secrets = sorted(
+            s["name"]
+            for s in (api("GET", f"/projects/{REF}/secrets") or [])
+            if s["name"].startswith(BOT_SECRET_PREFIXES)
+        )
     except Exception as e:  # noqa: BLE001
         log(f"  ! secrets list failed: {e}")
         secrets = []
     tables = sql(
         "select n.nspname as schema, c.relname as table, c.relrowsecurity as rls "
         "from pg_class c join pg_namespace n on n.oid=c.relnamespace "
-        "where c.relkind in ('r','p') and n.nspname in ('public','uhm') order by 1,2"
+        "where c.relkind in ('r','p') and n.nspname='public' and c.relname like 'uhm\\_%' order by 1,2"
     )
     fns = sql(
         "select n.nspname as schema, p.proname as name, pg_get_function_identity_arguments(p.oid) as args, "
         "p.prosecdef as security_definer from pg_proc p join pg_namespace n on n.oid=p.pronamespace "
-        "where n.nspname in ('public','uhm') order by 1,2,3"
+        "where n.nspname='public' and p.proname like 'uhm\\_%' order by 1,2,3"
     )
     write(
         snap / "project.json",
@@ -255,14 +296,16 @@ def sync_snapshots() -> dict:
         link = ["supabase", "link", "--project-ref", REF]
         if os.environ.get("SUPABASE_DB_PASSWORD"):
             link += ["--password", os.environ["SUPABASE_DB_PASSWORD"]]
-        subprocess.run(link, cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+        subprocess.run(link, cwd=ROOT, env=env, check=True, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=300)
         dump = [
-            "supabase", "db", "dump", "--linked", "--schema", "public,uhm",
+            "supabase", "db", "dump", "--linked", "--schema", "public",
             "-f", str(snap / "schema.sql"),
         ]
         if os.environ.get("SUPABASE_DB_PASSWORD"):
             dump += ["--password", os.environ["SUPABASE_DB_PASSWORD"]]
-        subprocess.run(dump, cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+        subprocess.run(dump, cwd=ROOT, env=env, check=True, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=600)
         out["schema_dump"] = True
         log("  ✓ schema.sql")
     except Exception as e:  # noqa: BLE001
@@ -278,6 +321,7 @@ def sync_seed() -> dict:
     sdir = SUPA / "seed"
     counts = {}
     for table, page in SEED_TABLES:
+        assert not NEVER_EXPORT.search(table), f"refusing to export user-data table {table}"
         exists = sql(f"select to_regclass('public.{table}') is not null as ok")[0]["ok"]
         if not exists:
             continue
@@ -304,6 +348,10 @@ def sync_seed() -> dict:
 
 
 def main() -> int:
+    global TOKEN
+    if not TOKEN and os.environ.get("TOKEN_FILE") and os.path.exists(os.environ["TOKEN_FILE"]):
+        TOKEN = pathlib.Path(os.environ["TOKEN_FILE"]).read_text().strip()
+        os.environ["SUPABASE_ACCESS_TOKEN"] = TOKEN
     if not TOKEN:
         log("SUPABASE_ACCESS_TOKEN is not set. Add it as a GitHub Actions secret and re-run.")
         return 2
@@ -324,7 +372,9 @@ def main() -> int:
         f"- Postgres: {project.get('database', {}).get('version', '?')}",
         f"- Edge Functions: {len(fmeta)}",
         f"- Migrations: {len(migs)} (latest `{migs[-1]['version']}_{migs[-1]['name']}`)" if migs else "- Migrations: 0",
-        f"- Tables (public+uhm): {snaps.get('tables')} | SQL functions: {snaps.get('sql_functions')} | cron jobs: {snaps.get('cron_jobs')}",
+        f"- Scope: Telegram bot only (functions `uhm-*`, schema `public.uhm_*`); "
+        f"{sum(1 for m in migs if m.get('launcher'))} launcher migrations kept as placeholders",
+        f"- Tables (public.uhm_*): {snaps.get('tables')} | SQL functions: {snaps.get('sql_functions')} | cron jobs: {snaps.get('cron_jobs')}",
         f"- Full schema dump: {'yes' if snaps.get('schema_dump') else 'no (see workflow log)'}",
         "",
         "| Function | Version | verify_jwt |",
