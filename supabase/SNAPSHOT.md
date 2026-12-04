@@ -31,7 +31,6 @@
 | `uhm_questions` | 3 |
 | `uhm_weekly` | 7 |
 | `uhm_fun_bank` | 698 |
-| `uhm_wd_meta` | 2 |
 | `uhm_wd_words` | 1461 |
 | `uhm_wd_stop` | 139 |
 | `uhm_wd_dict` | 76771 |

@@ -37,3 +37,6 @@ verify_jwt = false
 
 [functions.uhm-wordchain-service]
 verify_jwt = false
+
+[functions.uhm-wordle]
+verify_jwt = false

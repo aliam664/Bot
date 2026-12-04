@@ -53,7 +53,7 @@ BOT_SECRET_PREFIXES = ("TELEGRAM_", "UHM_JOB_SECRET", "UHM_FUN_", "SUPABASE_")
 # Tables that contain user data and must never be exported (safety net).
 NEVER_EXPORT = re.compile(
     r"(message|member|session|booking|analytics|activity|guess|vote|point|score_events|"
-    r"progress|duel|rounds|turns|matches|players|idle|cleanup|outbox|admins|rank_|seen|custom)"
+    r"progress|duel|rounds|turns|matches|players|idle|cleanup|outbox|admins|rank_|seen|custom|meta)"
 )
 
 # Reference / content tables that are safe to version (no personal data).
@@ -65,7 +65,6 @@ SEED_TABLES = [
     ("uhm_questions", 1000),
     ("uhm_weekly", 1000),
     ("uhm_fun_bank", 500),
-    ("uhm_wd_meta", 1000),
     ("uhm_wd_words", 2000),
     ("uhm_wd_stop", 5000),
     ("uhm_wd_dict", 5000),
