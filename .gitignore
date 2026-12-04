@@ -1,0 +1,15 @@
+# secrets
+.env
+.env.*
+!.env.example
+supabase/.env
+supabase/.temp/
+supabase/.branches/
+
+# temporary sync backups
+supabase/functions/.*.bak/
+
+# tooling
+node_modules/
+.DS_Store
+*.log

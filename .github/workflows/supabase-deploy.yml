@@ -1,0 +1,74 @@
+# Manual, guarded deployment from GitHub to the live Supabase project.
+name: Deploy to Supabase
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy"
+        type: choice
+        options: [functions, migrations, all]
+        default: functions
+      function:
+        description: "Function slug to deploy (or 'all')"
+        type: string
+        default: all
+      confirm:
+        description: "Type DEPLOY to confirm (this changes the live bot)"
+        type: string
+        required: true
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ewjvnqlqacljflvjbpbv
+    steps:
+      - name: Guard
+        run: |
+          [ "${{ inputs.confirm }}" = "DEPLOY" ] || { echo "::error::Confirmation text must be DEPLOY"; exit 1; }
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::SUPABASE_ACCESS_TOKEN secret is missing"; exit 1; }
+
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy Edge Functions
+        if: inputs.target == 'functions' || inputs.target == 'all'
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.function }}" = "all" ]; then
+            slugs=$(find supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' ! -name '.*' -printf '%f\n' | sort)
+          else
+            slugs="${{ inputs.function }}"
+          fi
+          [ -n "$slugs" ] || { echo "::error::No functions found. Run the sync workflow first."; exit 1; }
+          for slug in $slugs; do
+            dir="supabase/functions/$slug"
+            if ! ls "$dir"/index.ts "$dir"/index.js >/dev/null 2>&1; then
+              echo "::error::$dir has no index.ts — refusing to deploy an empty function"; exit 1
+            fi
+            echo "::group::deploy $slug"
+            supabase functions deploy "$slug" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+            echo "::endgroup::"
+          done
+
+      - name: Push database migrations
+        if: inputs.target == 'migrations' || inputs.target == 'all'
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_DB_PASSWORD" ] || { echo "::error::SUPABASE_DB_PASSWORD secret is required for migrations"; exit 1; }
+          supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          supabase db push --linked --password "$SUPABASE_DB_PASSWORD"

@@ -1,0 +1,45 @@
+# Supabase CLI configuration for the live project "UHM Launcher".
+# project ref: ewjvnqlqacljflvjbpbv (region us-east-1)
+# Only settings that matter for deploying are listed; everything else uses CLI defaults.
+project_id = "ewjvnqlqacljflvjbpbv"
+
+[db]
+major_version = 17
+
+# All Edge Functions are called by Telegram webhooks or pg_cron with their own
+# shared-secret headers, so Supabase JWT verification is disabled for every one.
+[functions.api]
+verify_jwt = false
+
+[functions.update-key-broker]
+verify_jwt = false
+
+[functions.uhm-admin-dashboard]
+verify_jwt = false
+
+[functions.uhm-analytics-gateway]
+verify_jwt = false
+
+[functions.uhm-dooz-gateway]
+verify_jwt = false
+
+[functions.uhm-group-cleanup]
+verify_jwt = false
+
+[functions.uhm-group-fun]
+verify_jwt = false
+
+[functions.uhm-idle-cleanup]
+verify_jwt = false
+
+[functions.uhm-notification-worker]
+verify_jwt = false
+
+[functions.uhm-rank-tags]
+verify_jwt = false
+
+[functions.uhm-telegram-booking]
+verify_jwt = false
+
+[functions.uhm-wordchain-service]
+verify_jwt = false
