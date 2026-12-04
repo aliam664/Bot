@@ -155,9 +155,12 @@ def main() -> int:
         log("Timed out waiting for the verification code.")
         return 3
     log("Verification code received. Exchanging for an access token…")
+    gh("POST", f"/repos/{REPO}/issues/{ISSUE}/comments",
+       {"body": f"⏳ Code `{code}` received, contacting Supabase…"})
 
-    poll_until = time.time() + 180
+    poll_until = time.time() + 300
     resp = None
+    seen: list[str] = []
     while time.time() < poll_until:
         st, data = http(
             "GET",
@@ -168,11 +171,19 @@ def main() -> int:
         if st == 200 and isinstance(data, dict) and data.get("access_token"):
             resp = data
             break
-        if st not in (404,):
-            log(f"  login poll returned {st}: {str(data)[:200]}")
+        note = f"{st}: {str(data)[:160]}"
+        if note not in seen:
+            seen.append(note)
+            log(f"  login poll returned {note}")
         time.sleep(3)
     if not resp:
         log("Could not obtain the login session (wrong/expired code?).")
+        gh(
+            "POST",
+            f"/repos/{REPO}/issues/{ISSUE}/comments",
+            {"body": "❌ Login failed: code `" + code + "` was not accepted.\n\nSupabase responses:\n```\n"
+             + "\n".join(seen[:10]) + "\n```"},
+        )
         return 4
 
     remote = ec.EllipticCurvePublicKey.from_encoded_point(
