@@ -1,0 +1,47 @@
+create table public.uhm_chain_rounds (id bigint generated always as identity primary key, chat_id bigint not null check(chat_id<0), owner_id bigint not null, board_id bigint, state text not null default 'open' check(state in ('open','done','cancelled')), created_at timestamptz not null default now(), ends_at timestamptz not null default (now()+interval '3 minutes'), finished_at timestamptz, last_user bigint, last_word text, turn_count int not null default 0, result jsonb, published_at timestamptz);
+create unique index uhm_chain_one_open on public.uhm_chain_rounds(chat_id) where state='open';
+create table public.uhm_chain_turns (id bigint generated always as identity primary key, round_id bigint not null references public.uhm_chain_rounds(id), chat_id bigint not null, user_id bigint not null, user_name text not null, message_id bigint not null, word text not null, created_at timestamptz not null default now(), unique(chat_id,message_id),unique(round_id,word));
+create index uhm_chain_turns_by_round on public.uhm_chain_turns(round_id,id);
+alter table public.uhm_chain_rounds enable row level security;alter table public.uhm_chain_turns enable row level security;
+revoke all on public.uhm_chain_rounds,public.uhm_chain_turns from public,anon,authenticated;
+grant select on public.uhm_chain_rounds,public.uhm_chain_turns to service_role;
+alter table public.uhm_score_events drop constraint uhm_score_events_game_kind_check;
+alter table public.uhm_score_events add constraint uhm_score_events_game_kind_check check(game_kind in ('dooz','word','number','either','chain'));
+create function public.uhm_chain_finish(p_id bigint) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$ declare g public.uhm_chain_rounds%rowtype; p record; players int; best int; ties int; used int; pts int; awarded jsonb:='[]'; begin
+select * into g from public.uhm_chain_rounds where id=p_id for update;if not found then return jsonb_build_object('error','not_found');end if;if g.state<>'open' then return coalesce(g.result,jsonb_build_object('state',g.state));end if;
+select count(*),coalesce(max(c),0) into players,best from (select count(*) c from public.uhm_chain_turns where round_id=p_id group by user_id) q;
+select count(*) into ties from (select user_id from public.uhm_chain_turns where round_id=p_id group by user_id having count(*)=best) q;
+if players>=2 and g.turn_count>=4 then
+ for p in select user_id,(array_agg(user_name order by id desc))[1] user_name,count(*)::int turns from public.uhm_chain_turns where round_id=p_id group by user_id order by user_id loop
+ perform pg_advisory_xact_lock(hashtextextended('chain:'||g.chat_id||':'||p.user_id||':'||(now() at time zone 'Asia/Tehran')::date::text,0));
+ select coalesce(sum(points),0) into used from public.uhm_score_events where game_kind='chain' and chat_id=g.chat_id and user_id=p.user_id and (occurred_at at time zone 'Asia/Tehran')::date=(now() at time zone 'Asia/Tehran')::date;
+ pts:=greatest(0,least(12-used,least(p.turns,3)+case when p.turns=best and ties=1 then 3 else 0 end));
+ if pts>0 then insert into public.uhm_score_events(chat_id,user_id,user_name,game_kind,source_id,event_key,points) values(g.chat_id,p.user_id,p.user_name,'chain',g.id,'round',pts) on conflict do nothing;end if;
+ awarded:=awarded||jsonb_build_array(jsonb_build_object('user_id',p.user_id,'name',p.user_name,'turns',p.turns,'points',pts,'winner',(p.turns=best and ties=1)));
+ end loop;
+end if;
+g.result:=jsonb_build_object('id',g.id,'state','done','chat_id',g.chat_id,'board_id',g.board_id,'turn_count',g.turn_count,'players',players,'scores',awarded,'reason',case when players<2 or g.turn_count<4 then 'not_enough_players_or_turns' else 'complete' end);
+update public.uhm_chain_rounds set state='done',finished_at=now(),result=g.result where id=p_id;
+if g.board_id is not null then update public.uhm_group_cleanup set due_at=now()+interval '5 minutes',next_at=now()+interval '5 minutes' where chat_id=g.chat_id and message_id=g.board_id;end if;return g.result;end $$;
+create function public.uhm_chain_start(p_chat bigint,p_user bigint) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$ declare g public.uhm_chain_rounds%rowtype; begin if p_chat>=0 or p_user<=0 then return jsonb_build_object('error','invalid');end if;perform pg_advisory_xact_lock(hashtextextended('chain-start:'||p_chat,0));select * into g from public.uhm_chain_rounds where chat_id=p_chat and state='open' for update;if found then if g.ends_at<=now() then perform public.uhm_chain_finish(g.id);else return jsonb_build_object('error','already_open','id',g.id,'board_id',g.board_id);end if;end if;
+if exists(select 1 from public.uhm_chain_rounds where chat_id=p_chat and created_at>now()-interval '20 seconds') then return jsonb_build_object('error','cooldown');end if;
+insert into public.uhm_chain_rounds(chat_id,owner_id) values(p_chat,p_user) returning * into g;return to_jsonb(g);end $$;
+create function public.uhm_chain_attach(p_id bigint,p_chat bigint,p_board bigint) returns boolean language plpgsql security definer set search_path=public,pg_temp as $$ begin update public.uhm_chain_rounds set board_id=p_board where id=p_id and chat_id=p_chat and state='open' and board_id is null and p_board>0;return found;end $$;
+create function public.uhm_chain_cancel_unattached(p_id bigint,p_chat bigint) returns boolean language plpgsql security definer set search_path=public,pg_temp as $$ begin update public.uhm_chain_rounds set state='cancelled',finished_at=now() where id=p_id and chat_id=p_chat and board_id is null and state='open';return found;end $$;
+create function public.uhm_chain_play(p_chat bigint,p_board bigint,p_user bigint,p_name text,p_msg bigint,p_word text) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$ declare g public.uhm_chain_rounds%rowtype; w text; recent jsonb; begin select * into g from public.uhm_chain_rounds where chat_id=p_chat and board_id=p_board and state='open' for update;if not found then return jsonb_build_object('error','not_found');end if;
+if g.ends_at<=now() then return jsonb_build_object('error','expired','result',public.uhm_chain_finish(g.id));end if;
+if exists(select 1 from public.uhm_chain_turns where chat_id=p_chat and message_id=p_msg) then return jsonb_build_object('error','duplicate');end if;
+if p_user is null or p_user<=0 or p_msg is null or p_msg<=0 then return jsonb_build_object('error','invalid');end if;
+if g.last_user=p_user then return jsonb_build_object('error','same_player');end if;
+w:=public.uhm_chain_normalize(p_word);if w is null or char_length(w)>40 or char_length(replace(w,'‌',''))<2 or w !~ '^[ء-غف-يپچژکگی‌]+$' or not exists(select 1 from public.uhm_chain_dictionary where word=w) then return jsonb_build_object('error','not_in_dictionary');end if;
+if g.last_word is not null and replace(left(w,1),'آ','ا')<>replace(right(g.last_word,1),'آ','ا') then return jsonb_build_object('error','wrong_letter','letter',right(g.last_word,1));end if;
+if exists(select 1 from public.uhm_chain_turns where round_id=g.id and word=w) then return jsonb_build_object('error','repeated');end if;
+insert into public.uhm_chain_turns(round_id,chat_id,user_id,user_name,message_id,word) values(g.id,p_chat,p_user,left(coalesce(nullif(trim(p_name),''),'بازیکن'),80),p_msg,w);
+update public.uhm_chain_rounds set last_user=p_user,last_word=w,turn_count=turn_count+1 where id=g.id returning * into g;
+if g.turn_count>=12 then return jsonb_build_object('state','done','result',public.uhm_chain_finish(g.id));end if;
+select coalesce(jsonb_agg(to_jsonb(t) order by t.id),'[]') into recent from (select id,word,user_name from public.uhm_chain_turns where round_id=g.id order by id desc limit 5) t;
+return jsonb_build_object('state','open','id',g.id,'word',w,'next_letter',right(w,1),'turn_count',g.turn_count,'ends_at',g.ends_at,'recent',recent);end $$;
+create function public.uhm_chain_expire() returns int language plpgsql security definer set search_path=public,pg_temp as $$ declare r record;n int:=0;begin for r in select id from public.uhm_chain_rounds where state='open' and ends_at<=now() order by ends_at for update skip locked loop perform public.uhm_chain_finish(r.id);n:=n+1;end loop;return n;end $$;
+revoke all on function public.uhm_chain_finish(bigint),public.uhm_chain_start(bigint,bigint),public.uhm_chain_attach(bigint,bigint,bigint),public.uhm_chain_cancel_unattached(bigint,bigint),public.uhm_chain_play(bigint,bigint,bigint,text,bigint,text),public.uhm_chain_expire() from public,anon,authenticated;
+grant execute on function public.uhm_chain_finish(bigint),public.uhm_chain_start(bigint,bigint),public.uhm_chain_attach(bigint,bigint,bigint),public.uhm_chain_cancel_unattached(bigint,bigint),public.uhm_chain_play(bigint,bigint,bigint,text,bigint,text),public.uhm_chain_expire() to service_role;
+select cron.schedule('uhm-wordchain-expire','* * * * *','select public.uhm_chain_expire()');

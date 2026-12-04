@@ -1,0 +1,9 @@
+create function public.uhm_chain_normalize(p_text text) returns text language sql immutable strict set search_path=pg_catalog as $$ select regexp_replace(translate(normalize(btrim(p_text),NFC),'يىكۀـ','ییکه'), '[\u064b-\u065f\u0670\u06d6-\u06ed]', '', 'g') $$;
+revoke all on function public.uhm_chain_normalize(text) from public,anon,authenticated;
+grant execute on function public.uhm_chain_normalize(text) to service_role;
+do $$ begin if (select count(*) from public.uhm_chain_dictionary_import i join net._http_response r on r.id=i.request_id where r.status_code=200 and r.content is not null)<>2 then raise exception 'dictionary sources are not available';end if;end $$;
+create temporary table chain_import_lines(source text, word text, flagged boolean) on commit drop;
+insert into chain_import_lines(source,word,flagged) select i.source,public.uhm_chain_normalize(case when i.source='lexicon' then split_part(line,',',1) else split_part(line,'/',1) end), i.source='lexicon' and split_part(line,',',3)<>'' from public.uhm_chain_dictionary_import i join net._http_response r on r.id=i.request_id cross join lateral regexp_split_to_table(r.content,E'\n') as line where line<>'' and line not like '#%';
+insert into public.uhm_chain_dictionary(word) select distinct word from chain_import_lines x where not x.flagged and x.word ~ '^[ء-غف-يپچژکگی‌]+$' and char_length(replace(x.word,'‌','')) between 2 and 30 and not exists(select 1 from chain_import_lines y where y.flagged and y.word=x.word) on conflict do nothing;
+update public.uhm_chain_dictionary_import set imported_at=now(),imported_rows=(select count(*) from public.uhm_chain_dictionary);
+do $$ begin if (select count(*) from public.uhm_chain_dictionary)<80000 or not exists(select 1 from public.uhm_chain_dictionary where word='کتاب') or not exists(select 1 from public.uhm_chain_dictionary where word='باران') then raise exception 'unexpected dictionary import';end if;end $$;

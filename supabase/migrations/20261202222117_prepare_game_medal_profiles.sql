@@ -1,0 +1,15 @@
+create function public.uhm_medal_profile(p_chat bigint,p_user bigint) returns jsonb language sql stable security definer set search_path=public,pg_temp as $$
+with cutoff as (select v2_since from public.uhm_score_config where id),
+ dooz_ranked as (select g.*,row_number() over(partition by least(g.x_user_id,g.o_user_id),greatest(g.x_user_id,g.o_user_id),(g.updated_at at time zone 'Asia/Tehran')::date order by g.updated_at,g.id) pair_day from public.uhm_dooz_games g where g.chat_id=p_chat and g.o_user_id is not null and g.status in ('won','draw')),
+ dooz_wins as (select g.id,'dooz'::text kind,g.updated_at as event_time from dooz_ranked g cross join cutoff c left join public.uhm_score_dooz_awards a on a.game_id=g.id where g.winner_id=p_user and g.status='won' and g.finish_reason is null and length(replace(replace(g.board,'X',''),'O',''))<=4 and ((g.created_at<c.v2_since and g.pair_day<=5) or (g.created_at>=c.v2_since and a.eligible))),
+ fun_wins as (select f.id,f.kind,f.created_at as event_time from public.uhm_fun_rounds f where f.chat_id=p_chat and f.winner_id=p_user and f.state='done' and f.kind in ('quiz','word','number')),
+ chain_wins as (select r.id,'chain'::text kind,r.finished_at as event_time from public.uhm_chain_rounds r where r.chat_id=p_chat and r.state='done' and exists(select 1 from public.uhm_score_events e where e.game_kind='chain' and e.source_id=r.id and e.user_id=p_user and e.chat_id=p_chat) and exists(select 1 from jsonb_array_elements(coalesce(r.result->'scores','[]')) x where (x->>'user_id')::bigint=p_user and (x->>'winner')::boolean)),
+ wins as (select * from dooz_wins union all select * from fun_wins union all select * from chain_wins),
+ limited as (select *,row_number() over(partition by kind,(event_time at time zone 'Asia/Tehran')::date order by event_time,id) rn from wins),
+ stats as (select kind,count(*)::int cnt from limited where rn<=case when kind='chain' then 3 else 5 end group by kind),
+ catalog(kind,threshold,title,icon,sort) as (values ('dooz',1,'نخستین پیروزی دوز','🎯',1),('dooz',5,'استراتژیست','♟️',2),('dooz',15,'استاد دوز','🏆',3),('quiz',1,'اولین پاسخ درست','💡',4),('quiz',5,'دانای گروه','🧠',5),('quiz',15,'استاد دانستنی‌ها','👑',6),('word',1,'اولین کلمه','🔤',7),('word',5,'واژه‌یاب','📚',8),('word',15,'استاد واژه‌ها','✨',9),('number',1,'اولین عدد','🔢',10),('number',5,'عددشناس','🎲',11),('number',15,'استاد اعداد','💎',12),('chain',1,'اولین زنجیره','🔗',13),('chain',5,'زنجیره‌ساز','⚡',14),('chain',15,'فرمانروای واژه‌ها','🌟',15)),
+ badges as (select c.*,coalesce(s.cnt,0) progress,coalesce(s.cnt,0)>=c.threshold unlocked from catalog c left join stats s using(kind))
+ select jsonb_build_object('chat_id',p_chat,'user_id',p_user,'achievements',coalesce((select jsonb_agg(to_jsonb(b) order by sort) from badges b),'[]'::jsonb),'unlocked',coalesce((select count(*) from badges where unlocked),0),'total',15,'policy','حداکثر ۵ برد هر بازی در روز؛ زنجیره ۳ برد؛ دوز فقط برد معتبر و بدون تسلیم.')
+$$;
+revoke all on function public.uhm_medal_profile(bigint,bigint) from public,anon,authenticated;
+grant execute on function public.uhm_medal_profile(bigint,bigint) to service_role;

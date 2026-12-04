@@ -1,0 +1,4 @@
+create function public.uhm_chain_pending() returns jsonb language sql stable security definer set search_path=public,pg_temp as $$ select coalesce(jsonb_agg(result order by finished_at),'[]'::jsonb) from (select result,finished_at from public.uhm_chain_rounds where state='done' and board_id is not null and published_at is null and finished_at>now()-interval '47 hours' order by finished_at limit 25) x $$;
+create function public.uhm_chain_published(p_id bigint) returns boolean language plpgsql security definer set search_path=public,pg_temp as $$ begin update public.uhm_chain_rounds set published_at=coalesce(published_at,now()) where id=p_id and state='done';return found;end $$;
+revoke all on function public.uhm_chain_pending(),public.uhm_chain_published(bigint) from public,anon,authenticated;
+grant execute on function public.uhm_chain_pending(),public.uhm_chain_published(bigint) to service_role;
