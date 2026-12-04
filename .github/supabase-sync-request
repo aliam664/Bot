@@ -1,4 +1,4 @@
 Bump this file (any change) to re-run the Supabase sync workflow on this branch.
 # One-time device login: the runner posts a Supabase login link on this issue.
 login_issue=1
-requested_at=2026-12-04T21:29:30Z
+requested_at=2026-12-04T21:57:52Z
