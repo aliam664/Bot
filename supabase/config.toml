@@ -11,6 +11,9 @@ major_version = 17
 [functions.uhm-admin-dashboard]
 verify_jwt = false
 
+[functions.uhm-ai-assistant]
+verify_jwt = false
+
 [functions.uhm-analytics-gateway]
 verify_jwt = false
 
