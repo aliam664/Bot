@@ -1,0 +1,52 @@
+# Checks every push and pull request: formatting, lint, type check, unit tests, and the
+# parity tests that prove supabase/functions/ behaves exactly like the deployed bot
+# (supabase/live/functions/). Nothing is deployed from here.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Format
+        run: deno fmt --check
+
+      - name: Lint
+        run: deno lint
+
+      - name: Type check
+        run: deno task check
+
+      - name: Tests (unit + function + parity)
+        run: deno task test
+
+      - name: Sync logic tests (scripts/functions_sync.py)
+        run: deno task test-sync
+
+      - name: Quiz bank SQL is up to date with content/quiz
+        run: deno task quiz-bank
+
+      - name: Scaffolding still works
+        run: |
+          deno task new-function ci-probe
+          deno task new-function ci-probe-job --kind job
+          deno task check
+          deno test --allow-env --allow-read tests/functions/

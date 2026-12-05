@@ -1,0 +1,101 @@
+[
+  {
+    "slug": "uhm-admin-dashboard",
+    "name": "UHM Private Admin Reporting",
+    "version": 5,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796248677101,
+    "updated_at": 1796254836672
+  },
+  {
+    "slug": "uhm-analytics-gateway",
+    "name": "UHM Analytics Gateway",
+    "version": 3,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796152167221,
+    "updated_at": 1796152167221
+  },
+  {
+    "slug": "uhm-dooz-gateway",
+    "name": "UHM Group Dooz",
+    "version": 7,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796153328890,
+    "updated_at": 1796297001505
+  },
+  {
+    "slug": "uhm-group-cleanup",
+    "name": "UHM Group Message Cleanup",
+    "version": 2,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796236298548,
+    "updated_at": 1796244367131
+  },
+  {
+    "slug": "uhm-group-fun",
+    "name": "UHM Group Fun Games",
+    "version": 13,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796225883241,
+    "updated_at": 1796324032832
+  },
+  {
+    "slug": "uhm-idle-cleanup",
+    "name": "UHM Personal Inactivity Cleanup",
+    "version": 1,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796254239280,
+    "updated_at": 1796254239280
+  },
+  {
+    "slug": "uhm-notification-worker",
+    "name": "UHM Reliable Notification Worker",
+    "version": 4,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796149564352,
+    "updated_at": 1796149564352
+  },
+  {
+    "slug": "uhm-rank-tags",
+    "name": "UHM Rank Tag Synchronizer",
+    "version": 3,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796247872920,
+    "updated_at": 1796248044833
+  },
+  {
+    "slug": "uhm-telegram-booking",
+    "name": "UHM Telegram Booking",
+    "version": 8,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796147296285,
+    "updated_at": 1796148613245
+  },
+  {
+    "slug": "uhm-wordchain-service",
+    "name": "UHM Word Chain and Medals",
+    "version": 8,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796250208544,
+    "updated_at": 1796323736520
+  },
+  {
+    "slug": "uhm-wordle",
+    "name": "UHM Group Wordle",
+    "version": 6,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "created_at": 1796419944662,
+    "updated_at": 1796427901937
+  }
+]

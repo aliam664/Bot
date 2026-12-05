@@ -1,0 +1,3 @@
+create or replace function public.uhm_word_result_cleanup() returns trigger language plpgsql security definer set search_path=public,pg_temp as $$ begin if old.kind='word' and old.state='open' and new.state<>'open' and new.message_id is not null then update public.uhm_group_cleanup set due_at=now()+interval '5 minutes',next_at=now()+interval '5 minutes' where chat_id=new.chat_id and message_id=new.message_id and state='pending'; end if; return new; end $$;
+revoke all on function public.uhm_word_result_cleanup() from public,anon,authenticated;
+create trigger uhm_word_result_cleanup_trigger after update of state on public.uhm_fun_rounds for each row execute function public.uhm_word_result_cleanup();

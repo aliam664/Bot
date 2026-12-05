@@ -1,0 +1,1 @@
+update public.uhm_config set welcome=welcome||E'\n\nپیام‌های ارسالی برای پیگیری پشتیبانی توسط مدیران ربات ذخیره و بررسی می‌شوند. لطفاً رمز عبور یا کد تأیید ارسال نکن.' where id=true and welcome not like '%پیام‌های ارسالی برای پیگیری پشتیبانی%'; update public.uhm_analytics_meta set activated_at=now() where id=true and not exists (select 1 from public.uhm_analytics_seen);

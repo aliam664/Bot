@@ -1,0 +1,1 @@
+do $$ declare f record;def text;begin for f in select oid from pg_proc where pronamespace='public'::regnamespace and proname in ('uhm_race_create','uhm_race_lobby','uhm_race_announce_ack','uhm_race_advance','uhm_race_guess') loop def:=pg_get_functiondef(f.oid);execute replace(def,'now()','clock_timestamp()');end loop;end $$;

@@ -1,0 +1,152 @@
+# Supabase → GitHub.
+#
+# Every 5 minutes (on the default branch) it asks Supabase for the version of every uhm-*
+# Edge Function. Only if something changed there (e.g. edited in the dashboard or deployed
+# from another tool) it downloads those functions and commits them:
+#   * supabase/live/functions/<slug>  always = the deployed code
+#   * supabase/functions/<slug>       updated too when GitHub had no different version of its own
+# The database is not part of this automatic link. A manual run with scope "full" also
+# exports migrations, cron jobs, schema and reference data (never user data).
+#
+# Authentication: secrets.SUPABASE_ACCESS_TOKEN. For a one-off run without the secret, put
+# `login_issue=<n>` (and optionally `scope=functions`) in .github/supabase-sync-request and push:
+# the runner posts a device-login link on that issue and waits for the verification code.
+name: Supabase → GitHub sync
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "functions = only changed Edge Functions; full = also migrations, cron jobs, schema, reference data"
+        type: choice
+        options: [functions, full]
+        default: functions
+      skip_seed:
+        description: "Full scope: skip exporting reference data (dictionaries, quiz bank, config)"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - ".github/supabase-sync-request"
+      - ".github/workflows/supabase-sync.yml"
+      - "scripts/sync_from_supabase.py"
+      - "scripts/functions_sync.py"
+      - "scripts/supabase_device_login.py"
+
+concurrency:
+  group: supabase-sync-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ewjvnqlqacljflvjbpbv
+      SKIP_SEED: ${{ inputs.skip_seed && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Choose scope and authentication mode
+        id: mode
+        run: |
+          # scope: schedule → functions; manual → the chosen input; push → "scope=" line of the
+          # request file (default full).
+          case "${{ github.event_name }}" in
+            schedule) scope=functions ;;
+            workflow_dispatch) scope="${{ inputs.scope }}" ;;
+            *) scope=$(grep -oE '^scope=(functions|full)[[:space:]]*$' .github/supabase-sync-request | head -1 | cut -d= -f2 | tr -d '[:space:]' || true) ;;
+          esac
+          scope=${scope:-full}
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "SCOPE=$scope" >> "$GITHUB_ENV"
+          issue=$(grep -oE '^login_issue=[0-9]+' .github/supabase-sync-request | head -1 | cut -d= -f2 || true)
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "mode=secret" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" != "schedule" ] && [ -n "$issue" ]; then
+            echo "mode=login" >> "$GITHUB_OUTPUT"
+            echo "issue=$issue" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            msg="Add SUPABASE_ACCESS_TOKEN as an Actions secret to enable the Supabase ⇄ GitHub link."
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            # Scheduled runs stay quiet; manual runs show the hint as a warning.
+            [ "${{ github.event_name }}" = "schedule" ] || echo "::warning title=No Supabase credentials::$msg"
+          fi
+
+      - name: One-time Supabase login (waits for verification code)
+        if: steps.mode.outputs.mode == 'login'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          LOGIN_ISSUE: ${{ steps.mode.outputs.issue }}
+          TOKEN_OUT: ${{ runner.temp }}/sb_token
+        run: |
+          python3 -c "import cryptography" 2>/dev/null || pip install --quiet cryptography
+          python3 scripts/supabase_device_login.py
+          echo "::add-mask::$(cat "$TOKEN_OUT")"
+
+      - name: Anything changed on Supabase?
+        id: check
+        if: env.SCOPE == 'functions' && steps.mode.outputs.mode != 'none'
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/sb_token
+        run: python3 scripts/functions_sync.py check
+
+      - uses: supabase/setup-cli@v1
+        if: (env.SCOPE == 'full' && steps.mode.outputs.mode != 'none') || steps.check.outputs.any == 'true'
+        with:
+          version: latest
+
+      - name: Pull changed Edge Functions
+        id: pull
+        if: steps.check.outputs.any == 'true'
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/sb_token
+        run: python3 scripts/functions_sync.py pull ${{ steps.check.outputs.changed }}
+
+      - name: Pull everything (full scope)
+        if: env.SCOPE == 'full' && steps.mode.outputs.mode != 'none'
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/sb_token
+        run: python3 scripts/sync_from_supabase.py
+
+      - name: Remove temporary token
+        if: always()
+        run: rm -f "${{ runner.temp }}/sb_token" "$HOME/.supabase/access-token"
+
+      - name: Commit changes
+        if: always() && steps.mode.outputs.mode != 'none' && (env.SCOPE == 'full' || steps.check.outputs.any == 'true')
+        env:
+          PULLED: ${{ steps.pull.outputs.pulled }}
+        run: |
+          rm -rf supabase/.temp supabase/.branches
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A supabase tests/parity-pending.json
+          if git diff --cached --quiet; then
+            echo "Repository already matches Supabase."
+            exit 0
+          fi
+          if [ "$SCOPE" = "functions" ]; then
+            msg="sync: pull ${PULLED:-Edge Functions} from Supabase"
+          else
+            msg="sync: pull live Supabase bot project ($(date -u +%Y-%m-%dT%H:%MZ))"
+          fi
+          git commit -m "$msg"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep $((i * 5))
+          done
+          exit 1

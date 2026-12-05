@@ -1,0 +1,1 @@
+do $$ declare d text;needle text:='set ready=not ready,user_name=';begin select pg_get_functiondef('public.uhm_race_lobby(bigint,bigint,bigint,bigint,text,text)'::regprocedure) into d;if position(needle in d)=0 then raise exception 'ready update not found';end if;execute replace(d,needle,'set ready=true,user_name=');end $$;

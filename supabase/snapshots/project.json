@@ -1,0 +1,1343 @@
+{
+  "project_ref": "ewjvnqlqacljflvjbpbv",
+  "extensions": [
+    {
+      "extname": "pg_cron",
+      "extversion": "1.6.4"
+    },
+    {
+      "extname": "pg_net",
+      "extversion": "0.20.4"
+    },
+    {
+      "extname": "pg_stat_statements",
+      "extversion": "1.11"
+    },
+    {
+      "extname": "pgcrypto",
+      "extversion": "1.3"
+    },
+    {
+      "extname": "plpgsql",
+      "extversion": "1.0"
+    },
+    {
+      "extname": "supabase_vault",
+      "extversion": "0.3.1"
+    },
+    {
+      "extname": "uuid-ossp",
+      "extversion": "1.1"
+    }
+  ],
+  "vault_secret_names": [
+    "uhm_booking_job_secret"
+  ],
+  "edge_function_secret_names": [
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_DB_URL",
+    "SUPABASE_JWKS",
+    "SUPABASE_PUBLISHABLE_KEYS",
+    "SUPABASE_SECRET_KEYS",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_URL",
+    "TELEGRAM_ADMIN_ID",
+    "TELEGRAM_ADMIN_IDS",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_WEBHOOK_SECRET",
+    "UHM_JOB_SECRET"
+  ],
+  "tables": [
+    {
+      "schema": "public",
+      "table": "uhm_analytics_messages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_analytics_meta",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_analytics_seen",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_analytics_sessions",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_analytics_users",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_bookings",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_chain_cleanup_messages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_chain_dictionary",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_chain_dictionary_import",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_chain_rounds",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_chain_turns",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_channels",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_chat_members",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_config",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_dooz_games",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_dooz_rating_matches",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_dooz_ratings",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_duels",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_exceptions",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_fun_bank",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_fun_guesses",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_fun_points",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_fun_rounds",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_fun_seen",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_fun_votes",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_group_activity_messages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_group_cleanup",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_group_guides",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_group_sparks",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_idle_groups",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_idle_manual_items",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_idle_manual_requests",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_idle_messages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_idle_users",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_notification_admins",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_notification_outbox",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_number_messages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_player_progress",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_questions",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_race_feedback",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_race_matches",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_race_messages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_race_players",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_race_stages",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_rank_jobs",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_rank_managed",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_rank_notes",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_score_config",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_score_dooz_awards",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_score_events",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_sessions",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_custom",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_dict",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_guesses",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_meta",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_rounds",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_seen",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_series",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_stop",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_wd_words",
+      "rls": true
+    },
+    {
+      "schema": "public",
+      "table": "uhm_weekly",
+      "rls": true
+    }
+  ],
+  "functions": [
+    {
+      "schema": "public",
+      "name": "uhm_analytics_overview",
+      "args": "p_admin_ids bigint[]",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_analytics_record",
+      "args": "p_update_id bigint, p_message jsonb",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_available_slots",
+      "args": "",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_attach",
+      "args": "p_id bigint, p_chat bigint, p_board bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_cancel_unattached",
+      "args": "p_id bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_cleanup_on_finish",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_expire",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_finish",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_normalize",
+      "args": "p_text text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_pending",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_play",
+      "args": "p_chat bigint, p_board bigint, p_user bigint, p_name text, p_msg bigint, p_word text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_play_active",
+      "args": "p_chat bigint, p_user bigint, p_name text, p_msg bigint, p_word text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_play_core",
+      "args": "p_chat bigint, p_board bigint, p_user bigint, p_name text, p_msg bigint, p_word text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_published",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_queue_cleanup",
+      "args": "p_round bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_result_claim",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_result_complete",
+      "args": "p_id bigint, p_lease uuid, p_message bigint, p_sent_at timestamp with time zone",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_result_release",
+      "args": "p_id bigint, p_lease uuid",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_start",
+      "args": "p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_chain_track_message",
+      "args": "p_round bigint, p_chat bigint, p_message bigint, p_kind text, p_sent_at timestamp with time zone",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_claim",
+      "args": "p_user_id bigint, p_name text, p_username text, p_start timestamp with time zone, p_answers jsonb",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_claim_quiet_group_spark",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_cleanup_enqueue",
+      "args": "p_chat bigint, p_message bigint, p_sent_at timestamp with time zone, p_kind text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_cleanup_expire_numbers",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_cleanup_extend",
+      "args": "p_chat bigint, p_message bigint, p_minutes integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_cleanup_finish",
+      "args": "p_chat bigint, p_message bigint, p_lease uuid, p_deleted boolean, p_error text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_cleanup_take",
+      "args": "p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dash_group",
+      "args": "p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dash_groups",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dash_message",
+      "args": "p_chat bigint, p_update bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dash_messages",
+      "args": "p_chat bigint, p_user bigint, p_offset integer, p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dash_record",
+      "args": "p_update_id bigint, p_message jsonb",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dash_user",
+      "args": "p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_decide",
+      "args": "p_id bigint, p_action text, p_user_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_decorated_name",
+      "args": "p_chat bigint, p_user bigint, p_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_action",
+      "args": "p_id bigint, p_chat bigint, p_message bigint, p_user bigint, p_name text, p_action text, p_cell integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_attach",
+      "args": "p_id bigint, p_chat bigint, p_message bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_create",
+      "args": "p_chat bigint, p_user bigint, p_name text, p_target_user bigint, p_target_name text, p_stake integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_elo_apply",
+      "args": "p_game_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_elo_trigger",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_json",
+      "args": "g uhm_dooz_games",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_rating_result",
+      "args": "p_game_id bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_rematch",
+      "args": "p_prev_id bigint, p_chat bigint, p_user bigint, p_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_resign",
+      "args": "p_id bigint, p_chat bigint, p_message bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_dooz_standings",
+      "args": "p_chat bigint, p_user bigint, p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_attach",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_cancel_unattached",
+      "args": "p_id bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_claim_roll",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_configure",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint, p_action text, p_value text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_create",
+      "args": "p_chat bigint, p_challenger_id bigint, p_challenger_name text, p_challenger_username text, p_opponent_id bigint, p_opponent_name text, p_opponent_username text, p_room text, p_stake integer, p_all_in boolean",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_due_timeouts",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_init_state",
+      "args": "p_room text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_number_guess",
+      "args": "p_chat bigint, p_user bigint, p_name text, p_guess text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_pick_quiz",
+      "args": "p_exclude integer[]",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_play",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint, p_name text, p_action text, p_value text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_record_roll",
+      "args": "p_id bigint, p_chat bigint, p_user bigint, p_value integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_release_roll",
+      "args": "p_id bigint, p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_rematch",
+      "args": "p_prev_id bigint, p_chat bigint, p_user bigint, p_name text, p_username text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_respond",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint, p_name text, p_username text, p_action text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_set_custom_stake",
+      "args": "p_chat bigint, p_user bigint, p_stake integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_settle_internal",
+      "args": "p_duel_id bigint, p_final_status text, p_winner_id bigint, p_new_state jsonb",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_duel_view",
+      "args": "d uhm_duels",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_enqueue_notifications",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_finish_notification",
+      "args": "p_id bigint, p_lease uuid, p_sent boolean, p_permanent boolean, p_error text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_action",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint, p_name text, p_value text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_action_v1_core",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint, p_name text, p_value text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_attach",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_cancel_unattached",
+      "args": "p_id bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_due_reveals",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_finalize_round",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_guess",
+      "args": "p_id bigint, p_chat bigint, p_msg bigint, p_user bigint, p_name text, p_guess text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_standings",
+      "args": "p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_start",
+      "args": "p_chat bigint, p_user bigint, p_kind text, p_force_golden boolean",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_fun_view",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_guide_claim",
+      "args": "p_chat bigint, p_target_version integer, p_force boolean",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_guide_complete",
+      "args": "p_chat bigint, p_message_id bigint, p_is_pinned boolean, p_version integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_guide_pending_auto",
+      "args": "p_target_version integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_capture",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_check",
+      "args": "p_chat bigint, p_message bigint, p_lease uuid",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_due",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_finish",
+      "args": "p_chat bigint, p_message bigint, p_lease uuid, p_deleted boolean, p_error text, p_retry_seconds integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_manual_confirm",
+      "args": "p_user bigint, p_request uuid",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_manual_groups",
+      "args": "p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_manual_preview",
+      "args": "p_user bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_permission_failed",
+      "args": "p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_permission_ok",
+      "args": "p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_idle_take",
+      "args": "p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_iran_week_start",
+      "args": "p_ref timestamp with time zone",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_leaderboard_view",
+      "args": "p_chat bigint, p_mode text, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_mastermind_squares",
+      "args": "p_secret text, p_guess text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_medal_profile",
+      "args": "p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_number_end_cleanup",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_number_message_guess",
+      "args": "p_chat bigint, p_user bigint, p_name text, p_guess text, p_message bigint, p_sent_at timestamp with time zone",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_on_expired",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_process_engagement",
+      "args": "p_chat bigint, p_game_kind text, p_source_id bigint, p_winner_id bigint, p_winner_name text, p_loser_ids bigint[], p_participants jsonb, p_prev_weekly jsonb",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_abort_unattached",
+      "args": "p_id bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_active",
+      "args": "p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_advance",
+      "args": "p_id bigint, p_letter text, p_user bigint, p_name text, p_word text, p_msg bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_announce_ack",
+      "args": "p_id bigint, p_chat bigint, p_stage integer, p_prompt bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_attach",
+      "args": "p_id bigint, p_chat bigint, p_board bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_create",
+      "args": "p_chat bigint, p_user bigint, p_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_expire",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_feedback_allowed",
+      "args": "p_id bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_guess",
+      "args": "p_chat bigint, p_user bigint, p_name text, p_msg bigint, p_word text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_lobby",
+      "args": "p_id bigint, p_chat bigint, p_board bigint, p_user bigint, p_name text, p_action text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_pending",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_prompt_claim",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_prompt_complete",
+      "args": "p_id bigint, p_stage integer, p_lease uuid, p_message bigint, p_sent_at timestamp with time zone",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_prompt_release",
+      "args": "p_id bigint, p_lease uuid",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_queue",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_result_claim",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_result_complete",
+      "args": "p_id bigint, p_lease uuid, p_message bigint, p_sent_at timestamp with time zone",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_result_release",
+      "args": "p_id bigint, p_lease uuid",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_track",
+      "args": "p_id bigint, p_chat bigint, p_message bigint, p_sent_at timestamp with time zone, p_kind text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_race_view",
+      "args": "p_id bigint, p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_block",
+      "args": "p_chat bigint, p_lease uuid, p_user bigint, p_error text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_commit",
+      "args": "p_chat bigint, p_lease uuid, p_user bigint, p_target text, p_remove boolean",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_enqueue",
+      "args": "p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_finish",
+      "args": "p_chat bigint, p_lease uuid, p_revision bigint, p_error text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_note",
+      "args": "p_chat bigint, p_lease uuid, p_user bigint, p_error text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_plan",
+      "args": "p_chat bigint, p_lease uuid, p_user bigint, p_base text, p_target text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_score_changed",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_snapshot",
+      "args": "p_chat bigint, p_lease uuid",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_rank_take",
+      "args": "p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_register_game_group_guide_trg",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_resolve_username",
+      "args": "p_chat bigint, p_username text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_score_dooz_finished",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_score_fun_winner",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_score_number_guess",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_score_vote",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_sync_member",
+      "args": "p_chat bigint, p_user bigint, p_username text, p_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_take_notifications",
+      "args": "p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_user_available_points",
+      "args": "p_chat bigint, p_user bigint, p_exclude_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_user_locked_stake",
+      "args": "p_chat bigint, p_user bigint, p_exclude_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_user_total_points",
+      "args": "p_chat bigint, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_attach",
+      "args": "p_id bigint, p_msg bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_cancel",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_clean",
+      "args": "p text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_custom_claim",
+      "args": "p_token text, p_user bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_custom_create",
+      "args": "p_chat bigint, p_thread bigint, p_user bigint, p_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_custom_submit",
+      "args": "p_user bigint, p_name text, p_text text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_due",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_feedback",
+      "args": "p_secret text, p_guess text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_finalize",
+      "args": "p_id bigint, p_state text, p_prev_weekly jsonb, p_winner bigint, p_winner_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_flag_clear",
+      "args": "p_key text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_flag_once",
+      "args": "p_key text, p_value jsonb",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_fold",
+      "args": "p text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_guess",
+      "args": "p_chat bigint, p_thread bigint, p_user bigint, p_name text, p_text text, p_msg bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_guides_pending",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_has_work",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_is_word",
+      "args": "p_key text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_ladder_next",
+      "args": "p_series bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_ladder_start",
+      "args": "p_chat bigint, p_thread bigint, p_user bigint, p_name text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_max_guesses",
+      "args": "p_len integer, p_mode text",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_queue_delete",
+      "args": "p_chat bigint, p_ids bigint[], p_seconds integer, p_kind text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_rendered",
+      "args": "p_id bigint, p_rev integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_solve_points",
+      "args": "p_len integer",
+      "security_definer": false
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_start",
+      "args": "p_chat bigint, p_thread bigint, p_user bigint, p_name text, p_mode text, p_len integer, p_series bigint, p_stage integer, p_custom_word text, p_custom_hint text",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_stop",
+      "args": "p_chat bigint, p_user bigint, p_is_admin boolean",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_tick_work",
+      "args": "",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_top",
+      "args": "p_chat bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_wd_view",
+      "args": "p_id bigint",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_window_standings",
+      "args": "p_chat bigint, p_since timestamp with time zone, p_until timestamp with time zone, p_limit integer",
+      "security_definer": true
+    },
+    {
+      "schema": "public",
+      "name": "uhm_word_result_cleanup",
+      "args": "",
+      "security_definer": true
+    }
+  ]
+}

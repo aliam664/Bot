@@ -1,0 +1,6 @@
+# Bump this file (any change) to re-run the Supabase sync workflow on this branch.
+# login_issue=<n>   one-time device login on that issue (only needed without the SUPABASE_ACCESS_TOKEN secret)
+# scope=functions   only Edge Functions (no database); scope=full also exports migrations, cron jobs, schema, seed
+# login_issue=1
+scope=functions
+requested_at=2026-12-05T10:00:00Z
