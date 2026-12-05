@@ -92,10 +92,10 @@
   {
     "slug": "uhm-wordle",
     "name": "UHM Group Wordle",
-    "version": 5,
+    "version": 6,
     "status": "ACTIVE",
     "verify_jwt": false,
     "created_at": 1796419944662,
-    "updated_at": 1796421144398
+    "updated_at": 1796427901937
   }
 ]
