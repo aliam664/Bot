@@ -46,11 +46,13 @@
 ├── deno.json                         ← دستورهای deno task (test، parity، check، ci، new-function…) و تنظیمات fmt/lint
 ├── .env.example                      ← نام Secretهای ربات (بدون مقدار)
 ├── docs/
+│   ├── SYNC.md                       ← اتصال دوطرفه‌ی گیت‌هاب ⇄ Supabase
 │   ├── ARCHITECTURE.md               ← نقشه‌ی کامل کد، مسیر آپدیت‌ها، کتابخانه‌ی مشترک
 │   └── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
 ├── scripts/
 │   ├── new_function.ts               ← ساخت تابع جدید با ساختار استاندارد + تست (deno task new-function)
-│   ├── sync_from_supabase.py         ← کپی دقیق Supabase → مخزن (فقط بخش ربات)
+│   ├── functions_sync.py             ← اتصال دوطرفه‌ی Edge Functionها (check / pull / guard) + tests/
+│   ├── sync_from_supabase.py         ← کپی کامل Supabase → مخزن، شامل اسنپ‌شات دیتابیس (فقط بخش ربات)
 │   └── supabase_device_login.py      ← ورود یک‌باره و امن به Supabase از داخل GitHub Actions
 ├── tests/
 │   ├── parity_test.ts                ← مقایسه‌ی رفتار کد مرتب‌شده با کد زنده (۵۵۷ مرحله)
@@ -63,8 +65,8 @@
 │   ├── supabase-sync-request         ← با تغییر این فایل، همگام‌سازی اجرا می‌شود
 │   └── workflows/
 │       ├── ci.yml                    ← بررسی خودکار هر Push و PR (fmt، lint، type، تست‌ها)
-│       ├── supabase-sync.yml         ← Supabase → GitHub
-│       └── supabase-deploy.yml       ← GitHub → Supabase (دستی، محافظت‌شده، بعد از CI)
+│       ├── supabase-sync.yml         ← Supabase → GitHub (هر ۵ دقیقه، فقط تابع‌های تغییرکرده)
+│       └── supabase-deploy.yml       ← GitHub → Supabase (خودکار با push به main، بعد از CI و محافظ)
 └── supabase/
     ├── config.toml                   ← تنظیمات CLI (project_id و verify_jwt=false برای هر تابع)
     ├── functions.json                ← نسخه و مشخصات هر تابع روی Supabase
@@ -300,23 +302,23 @@ flowchart TD
 
 ## 🔁 روال کار از این به بعد
 
+> 🔗 **گیت‌هاب و Supabase برای Edge Functionها به هم وصل‌اند** (بدون دیتابیس). push به `main` ← Deploy خودکار. تغییر روی Supabase ← حداکثر حدود ۵ دقیقه بعد در گیت‌هاب. جزئیات و راه‌اندازی: [`docs/SYNC.md`](docs/SYNC.md)
+
 ```text
 1) شاخه‌ی جدید        git checkout -b feature/my-change
 2) تغییر              supabase/functions/<slug>/...  (یا deno task new-function)  یا  Migration جدید
 3) بررسی محلی         deno task ci
 4) Pull Request به main ← ورک‌فلوی CI خودکار همان بررسی‌ها را اجرا می‌کند
-5) Merge
-6) Deploy             Actions → «Deploy to Supabase» → Run workflow
-                      target = functions | migrations | all ، function = <slug> یا all ، confirm = DEPLOY
-7) Sync               supabase/live/ با کد تازه هم‌خوان می‌شود؛ نام تابع را از tests/parity-pending.json بردارید
+5) Merge              ← Deploy خودکار تابع‌های تغییرکرده (تست ← محافظ ← deploy ← ثبت نسخه)
+6) Migration (دستی)   Actions → «Deploy to Supabase» → target = migrations ، confirm = DEPLOY
 ```
 
 - **تابع جدید:** `deno task new-function <name>` (پوشه، تست و بخش `[functions.<slug>]` در `config.toml` را می‌سازد). راهنمای کامل: [`docs/ADDING_FEATURES.md`](docs/ADDING_FEATURES.md).
 - **فقط** `supabase/functions/` را ویرایش کنید؛ `supabase/live/functions/` کپی نسخه‌ی زنده است و Sync آن را بازنویسی می‌کند.
 - **Migration جدید:** همیشه فایل جدید (`supabase migration new <name>`)، نسخه بزرگ‌تر از `20261204214446`. فایل‌های قبلی (به‌خصوص جانگهدارهای لانچر) را ویرایش نکنید.
 - **کرون جدید:** داخل Migration با `cron.schedule(...)` و خواندن Secret از Vault.
-- ورک‌فلوی Deploy برای استقرار به `SUPABASE_ACCESS_TOKEN` در Secretهای گیت‌هاب نیاز دارد، قبل از استقرار `deno task ci` را اجرا می‌کند و اگر پوشه‌ی تابعی `index.ts` نداشته باشد متوقف می‌شود.
-- اگر مستقیم از داشبورد Supabase یا ابزار دیگری چیزی را عوض کردید، **قبل از Deploy** یک Sync بزنید تا تغییرات رونویسی نشوند.
+- هر دو جهت به Secret گیت‌هاب `SUPABASE_ACCESS_TOKEN` نیاز دارند ([راه‌اندازی](docs/SYNC.md#راهاندازی-یک-بار)).
+- اگر مستقیم از داشبورد Supabase چیزی را عوض کردید، خودکار به گیت‌هاب می‌آید. Deploy خودکار هم تابعی را که روی Supabase تغییر کرده و هنوز به گیت‌هاب نیامده **بازنویسی نمی‌کند**.
 
 ---
 

@@ -7,7 +7,9 @@ What it writes (all paths relative to the repo root):
                                         reference used by tests/parity_test.ts; never edited by hand)
   supabase/functions.json               function metadata (name, version, verify_jwt, ...)
 
-The maintained source code lives in supabase/functions/ and is never touched by this script.
+The maintained source in supabase/functions/ is only updated when it was identical to the
+previous deployed copy (a change made on Supabase is then mirrored); see scripts/functions_sync.py.
+The scheduled two-way link (functions only, no database) is scripts/functions_sync.py.
   supabase/migrations/<ver>_<name>.sql  every migration recorded in supabase_migrations.schema_migrations
   supabase/seed/*.sql                   non-personal reference/content data (dictionaries, quiz bank, config)
   supabase/snapshots/*                  cron jobs, secret *names*, extensions, schema dump (if possible)
@@ -37,9 +39,7 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
-import tempfile
 import sys
 import time
 import urllib.error
@@ -125,79 +125,14 @@ def write(path: pathlib.Path, content: str) -> None:
 
 # --------------------------------------------------------------------------- functions
 def sync_functions() -> list[dict]:
+    """Download every uhm-* function (see scripts/functions_sync.py for the merge rules)."""
     log("== Edge Functions")
-    items = api("GET", f"/projects/{REF}/functions") or []
-    skipped = sorted(f["slug"] for f in items if not f["slug"].startswith(BOT_FUNCTION_PREFIX))
-    if skipped:
-        log("  skipping non-bot functions: " + ", ".join(skipped))
-        for slug in skipped:
-            shutil.rmtree(LIVE / slug, ignore_errors=True)
-    items = [f for f in items if f["slug"].startswith(BOT_FUNCTION_PREFIX)]
-    meta = []
-    for f in sorted(items, key=lambda x: x["slug"]):
-        meta.append(
-            {
-                k: f.get(k)
-                for k in (
-                    "slug",
-                    "name",
-                    "version",
-                    "status",
-                    "verify_jwt",
-                    "import_map",
-                    "entrypoint_path",
-                    "import_map_path",
-                    "created_at",
-                    "updated_at",
-                )
-                if k in f
-            }
-        )
-    write(SUPA / "functions.json", json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
+    import functions_sync
 
-    if os.environ.get("SKIP_FUNCTIONS") == "1":
-        return meta
-
-    env = dict(os.environ, SUPABASE_ACCESS_TOKEN=TOKEN)
-    LIVE.mkdir(parents=True, exist_ok=True)
-    failed = []
-    for f in meta:
-        slug = f["slug"]
-        target = LIVE / slug
-        ok = False
-        # `supabase functions download` always writes to ./supabase/functions/<slug>, so it runs
-        # in a scratch directory and the result is moved into supabase/live/functions/.
-        with tempfile.TemporaryDirectory(prefix="uhm-dl-") as work:
-            work_path = pathlib.Path(work)
-            (work_path / "supabase").mkdir()
-            shutil.copy(SUPA / "config.toml", work_path / "supabase" / "config.toml")
-            downloaded = work_path / "supabase" / "functions" / slug
-            for extra in (["--use-api"], [], ["--legacy-bundle"]):
-                shutil.rmtree(work_path / "supabase" / "functions", ignore_errors=True)
-                cmd = ["supabase", "functions", "download", slug, "--project-ref", REF, *extra]
-                log("  $ " + " ".join(cmd))
-                res = subprocess.run(cmd, cwd=work_path, env=env, capture_output=True, text=True,
-                                     stdin=subprocess.DEVNULL, timeout=600)
-                has_code = downloaded.exists() and any(
-                    p.suffix in (".ts", ".tsx", ".js", ".mjs") for p in downloaded.rglob("*")
-                )
-                if res.returncode == 0 and has_code:
-                    ok = True
-                    break
-                log("    -> failed: " + (res.stderr or res.stdout).strip()[-400:])
-            if ok:
-                shutil.rmtree(target, ignore_errors=True)
-                shutil.move(str(downloaded), str(target))
-                # Shared modules imported by the deployed code (e.g. _shared/) come along.
-                for extra_dir in (work_path / "supabase" / "functions").iterdir():
-                    if extra_dir.is_dir() and extra_dir.name.startswith("_"):
-                        shutil.copytree(extra_dir, LIVE / extra_dir.name, dirs_exist_ok=True)
-                log(f"  ✓ {slug} v{f.get('version')}")
-            else:
-                failed.append(slug)  # the previous copy in supabase/live/ is kept
-    if failed:
-        raise RuntimeError("could not download functions: " + ", ".join(failed))
-    return meta
+    if os.environ.get("SKIP_FUNCTIONS") != "1":
+        if functions_sync.cmd_pull([], force=True) != 0:
+            raise RuntimeError("could not download every function (see errors above)")
+    return [functions_sync.load_meta()[k] for k in sorted(functions_sync.load_meta())]
 
 
 # --------------------------------------------------------------------------- migrations
@@ -401,6 +336,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     try:
         sys.exit(main())
     except Exception as exc:  # noqa: BLE001

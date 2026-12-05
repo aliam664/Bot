@@ -180,16 +180,15 @@ supabase migration new uhm_quiz_tables       # فایل جدید در supabase/m
 
 - [ ] `deno task ci` سبز است (همین را GitHub Actions هم اجرا می‌کند).
 - [ ] قابلیت تازه تست دارد (`tests/functions/<slug>_test.ts`).
-- [ ] اگر **عمداً** رفتار یک تابع موجود عوض شده، نامش در `tests/parity-pending.json` است.
+- [ ] اگر **عمداً** رفتار یک تابع موجود عوض شده، نامش در `tests/parity-pending.json` است (بعد از Deploy خودکار پاک می‌شود).
 - [ ] هیچ توکن، Secret یا داده‌ی کاربری در کد/Seed نیست.
 - [ ] تابع جدید در `supabase/config.toml` ثبت شده (`new-function` خودکار انجام می‌دهد).
 
 ## 🚀 بعد از Merge: Deploy و Sync
 
-1. Actions → **Deploy to Supabase** → `target`، `function` (slug یا `all`)، `confirm = DEPLOY`. ورک‌فلو قبل از Deploy دوباره `deno task ci` را اجرا می‌کند.
-2. Actions → **Supabase → GitHub sync** → `supabase/live/functions/` با کد تازه به‌روز می‌شود.
-3. نام تابع را از `tests/parity-pending.json` بردارید. حالا Parity دوباره کامل است.
-4. اگر سناریوی Parity برای قابلیت تازه می‌خواهید، آن را به `tests/scenarios/<slug>.ts` اضافه کنید.
+Deploy خودکار است ([`docs/SYNC.md`](SYNC.md)): ادغام در `main` ← تست‌ها ← محافظ ← Deploy تابع‌های تغییرکرده ← ثبت کد Deploy‌شده در `supabase/live/functions/`. اگر تابعی در `tests/parity-pending.json` بود، بعد از Deploy خودکار از آن فهرست حذف می‌شود.
+
+اگر سناریوی Parity برای قابلیت تازه می‌خواهید، آن را به `tests/scenarios/<slug>.ts` اضافه کنید.
 
 ## ❓ عیب‌یابی
 

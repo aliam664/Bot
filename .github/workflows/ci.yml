@@ -38,6 +38,9 @@ jobs:
       - name: Tests (unit + function + parity)
         run: deno task test
 
+      - name: Sync logic tests (scripts/functions_sync.py)
+        run: deno task test-sync
+
       - name: Scaffolding still works
         run: |
           deno task new-function ci-probe

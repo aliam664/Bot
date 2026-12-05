@@ -5,25 +5,46 @@
     "check": "deno check supabase/functions/*/index.ts tests/",
     "test": "deno test --allow-env --allow-read tests/",
     "parity": "deno test --allow-env --allow-read --no-check tests/parity_test.ts",
-    "ci": "deno fmt --check && deno lint && deno task check && deno task test",
-    "new-function": "deno run --allow-read --allow-write --allow-run scripts/new_function.ts"
+    "ci": "deno fmt --check && deno lint && deno task check && deno task test && deno task test-sync",
+    "new-function": "deno run --allow-read --allow-write --allow-run scripts/new_function.ts",
+    "test-sync": "python3 -m unittest discover -s scripts/tests"
   },
   "compilerOptions": {
     "strict": true,
     "noImplicitAny": false,
-    "lib": ["deno.window"]
+    "lib": [
+      "deno.window"
+    ]
   },
   "fmt": {
     "lineWidth": 120,
-    "include": ["supabase/functions/", "tests/", "scripts/", "deno.json"],
-    "exclude": ["supabase/live/"]
+    "include": [
+      "supabase/functions/",
+      "tests/",
+      "scripts/",
+      "deno.json"
+    ],
+    "exclude": [
+      "supabase/live/"
+    ]
   },
   "lint": {
-    "include": ["supabase/functions/", "tests/", "scripts/"],
-    "exclude": ["supabase/live/"],
+    "include": [
+      "supabase/functions/",
+      "tests/",
+      "scripts/"
+    ],
+    "exclude": [
+      "supabase/live/"
+    ],
     "rules": {
-      "exclude": ["no-explicit-any", "require-await"]
+      "exclude": [
+        "no-explicit-any",
+        "require-await"
+      ]
     }
   },
-  "exclude": ["supabase/live/"]
+  "exclude": [
+    "supabase/live/"
+  ]
 }

@@ -1,7 +1,21 @@
-# Manual, guarded deployment from GitHub to the live Supabase project.
+# GitHub → Supabase.
+#
+# Automatic: every push to main that changes supabase/functions/** deploys the changed Edge
+# Functions (a change in supabase/functions/_shared deploys all of them). Steps:
+#   1. deno task ci            fmt, lint, types, unit tests and the parity test
+#   2. guard                   refuse to overwrite a function that was changed on Supabase
+#                              after the last sync (pull and port that change first)
+#   3. supabase functions deploy
+#   4. pull the deployed code back into supabase/live/functions + functions.json and commit
+# Manual: Actions → "Deploy to Supabase" → Run workflow (also the only way to push migrations;
+# the database is never changed automatically).
 name: Deploy to Supabase
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/**"
   workflow_dispatch:
     inputs:
       target:
@@ -23,48 +37,94 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       PROJECT_REF: ewjvnqlqacljflvjbpbv
+      SUPABASE_PROJECT_REF: ewjvnqlqacljflvjbpbv
     steps:
-      - name: Guard
-        run: |
-          [ "${{ inputs.confirm }}" = "DEPLOY" ] || { echo "::error::Confirmation text must be DEPLOY"; exit 1; }
-          [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::SUPABASE_ACCESS_TOKEN secret is missing"; exit 1; }
-
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: What to deploy
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          IN_TARGET: ${{ inputs.target }}
+          IN_FUNCTION: ${{ inputs.function }}
+          IN_CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          all=$(find supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' ! -name '.*' -printf '%f\n' | sort | xargs)
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ "$IN_CONFIRM" = "DEPLOY" ] || { echo "::error::Confirmation text must be DEPLOY"; exit 1; }
+            functions=false; migrations=false
+            case "$IN_TARGET" in functions) functions=true;; migrations) migrations=true;; all) functions=true; migrations=true;; esac
+            if [ "$IN_FUNCTION" = "all" ] || [ -z "$IN_FUNCTION" ]; then slugs="$all"; else slugs="$IN_FUNCTION"; fi
+          else
+            migrations=false; functions=true
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              slugs="$all"
+            else
+              changed=$(git diff --name-only "$BEFORE" "$AFTER" -- supabase/functions | cut -d/ -f3 | sort -u)
+              if echo "$changed" | grep -q '^_'; then
+                slugs="$all"   # shared code changed: every function bundles it
+              else
+                slugs=""
+                for s in $changed; do
+                  if [ -f "supabase/functions/$s/index.ts" ]; then slugs="$slugs $s"
+                  else echo "::warning::supabase/functions/$s was removed or has no index.ts; it is NOT deleted on Supabase"; fi
+                done
+                slugs=$(echo $slugs)
+              fi
+            fi
+          fi
+          [ "$functions" = false ] || [ -n "$slugs" ] || functions=false
+          echo "Functions to deploy: ${slugs:-none}"
+          { echo "slugs=$slugs"; echo "functions=$functions"; echo "migrations=$migrations"; } >> "$GITHUB_OUTPUT"
+          { echo "### GitHub → Supabase"; echo ""; echo "Functions: \`${slugs:-none}\` · migrations: $migrations"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Credentials
+        if: steps.plan.outputs.functions == 'true' || steps.plan.outputs.migrations == 'true'
+        run: |
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || {
+            echo "::error title=SUPABASE_ACCESS_TOKEN missing::Create a token at https://supabase.com/dashboard/account/tokens and add it under Settings → Secrets and variables → Actions."
+            exit 1
+          }
 
       # Never deploy code that fails the checks of the CI workflow (fmt, lint, types, tests).
       - uses: denoland/setup-deno@v2
+        if: steps.plan.outputs.functions == 'true'
         with:
           deno-version: v2.x
 
       - name: Checks (deno task ci)
+        if: steps.plan.outputs.functions == 'true'
         run: deno task ci
 
       - uses: supabase/setup-cli@v1
+        if: steps.plan.outputs.functions == 'true' || steps.plan.outputs.migrations == 'true'
         with:
           version: latest
 
+      - name: Do not overwrite changes made on Supabase
+        if: steps.plan.outputs.functions == 'true'
+        run: python3 scripts/functions_sync.py guard ${{ steps.plan.outputs.slugs }}
+
       - name: Deploy Edge Functions
-        if: inputs.target == 'functions' || inputs.target == 'all'
+        if: steps.plan.outputs.functions == 'true'
         run: |
           set -euo pipefail
-          if [ "${{ inputs.function }}" = "all" ]; then
-            # supabase/functions/_shared is bundled into each function, never deployed alone.
-            slugs=$(find supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' ! -name '.*' -printf '%f\n' | sort)
-          else
-            slugs="${{ inputs.function }}"
-          fi
-          [ -n "$slugs" ] || { echo "::error::No functions found. Run the sync workflow first."; exit 1; }
-          for slug in $slugs; do
+          for slug in ${{ steps.plan.outputs.slugs }}; do
             dir="supabase/functions/$slug"
             if [ ! -f "$dir/index.ts" ] && [ ! -f "$dir/index.js" ]; then
               echo "::error::$dir has no index.ts — refusing to deploy an empty function"; exit 1
@@ -74,8 +134,26 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Push database migrations
-        if: inputs.target == 'migrations' || inputs.target == 'all'
+      - name: Record the deployed versions
+        if: steps.plan.outputs.functions == 'true'
+        run: python3 scripts/functions_sync.py pull ${{ steps.plan.outputs.slugs }}
+
+      - name: Commit the recorded versions
+        if: steps.plan.outputs.functions == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A supabase tests/parity-pending.json
+          git diff --cached --quiet && exit 0
+          git commit -m "sync: record deployed ${{ steps.plan.outputs.slugs }}"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
+
+      - name: Push database migrations (manual runs only)
+        if: steps.plan.outputs.migrations == 'true'
         run: |
           set -euo pipefail
           [ -n "$SUPABASE_DB_PASSWORD" ] || { echo "::error::SUPABASE_DB_PASSWORD secret is required for migrations"; exit 1; }

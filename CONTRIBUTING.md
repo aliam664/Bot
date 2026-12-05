@@ -5,7 +5,7 @@
 1. یک شاخه بسازید و تغییر را در `supabase/functions/` بدهید (هرگز در `supabase/live/` — آن کپی نسخه‌ی زنده است).
 2. `deno task ci` را اجرا کنید؛ باید سبز باشد.
 3. Pull Request به `main` بزنید. ورک‌فلوی **CI** همان بررسی‌ها را دوباره انجام می‌دهد.
-4. بعد از Merge، Deploy دستی است (Actions → Deploy to Supabase) و بعد یک Sync.
+4. بعد از Merge، تابع‌های تغییرکرده خودکار روی Supabase Deploy می‌شوند ([`docs/SYNC.md`](docs/SYNC.md)). Migrationها دستی‌اند.
 
 - افزودن قابلیت، دستور، دکمه، تابع یا کرون: [`docs/ADDING_FEATURES.md`](docs/ADDING_FEATURES.md)
 - ساختار کد و مسیر آپدیت‌ها: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
