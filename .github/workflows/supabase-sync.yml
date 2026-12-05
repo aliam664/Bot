@@ -66,12 +66,12 @@ jobs:
           case "${{ github.event_name }}" in
             schedule) scope=functions ;;
             workflow_dispatch) scope="${{ inputs.scope }}" ;;
-            *) scope=$(grep -oE '^scope=(functions|full)' .github/supabase-sync-request | cut -d= -f2 || true) ;;
+            *) scope=$(grep -oE '^scope=(functions|full)[[:space:]]*$' .github/supabase-sync-request | head -1 | cut -d= -f2 | tr -d '[:space:]' || true) ;;
           esac
           scope=${scope:-full}
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "SCOPE=$scope" >> "$GITHUB_ENV"
-          issue=$(grep -oE '^login_issue=[0-9]+' .github/supabase-sync-request | cut -d= -f2 || true)
+          issue=$(grep -oE '^login_issue=[0-9]+' .github/supabase-sync-request | head -1 | cut -d= -f2 || true)
           if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
             echo "mode=secret" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" != "schedule" ] && [ -n "$issue" ]; then
