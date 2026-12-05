@@ -1,0 +1,6 @@
+# Change this file on main to deploy Edge Functions without a code change (for example
+# when the GitHub token cannot start workflows by hand). Never touches the database.
+# functions=all              every function in supabase/functions
+# functions=uhm-group-fun    or a space-separated list of slugs
+functions=all
+requested_at=2026-12-05T12:00:00Z

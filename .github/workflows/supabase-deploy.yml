@@ -7,6 +7,8 @@
 #                              after the last sync (pull and port that change first)
 #   3. supabase functions deploy
 #   4. pull the deployed code back into supabase/live/functions + functions.json and commit
+# Request file: change .github/supabase-deploy-request on main (functions=all or slugs) to
+# deploy without a code change — useful when the token cannot dispatch workflows.
 # Manual: Actions → "Deploy to Supabase" → Run workflow (also the only way to push migrations;
 # the database is never changed automatically).
 name: Deploy to Supabase
@@ -16,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "supabase/functions/**"
+      - ".github/supabase-deploy-request"
   workflow_dispatch:
     inputs:
       target:
@@ -85,6 +88,21 @@ jobs:
                   else echo "::warning::supabase/functions/$s was removed or has no index.ts; it is NOT deleted on Supabase"; fi
                 done
                 slugs=$(echo $slugs)
+              fi
+            fi
+            # Deploy request file (works where the token cannot dispatch workflows).
+            if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+               git diff --name-only "$BEFORE" "$AFTER" | grep -qx '.github/supabase-deploy-request'; then
+              req=$(grep -E '^functions=' .github/supabase-deploy-request | head -1 | cut -d= -f2- | xargs || true)
+              echo "Deploy request: ${req:-nothing}"
+              if [ "$req" = "all" ]; then
+                slugs="$all"
+              else
+                for s in $req; do
+                  if [ -f "supabase/functions/$s/index.ts" ]; then slugs="$slugs $s"
+                  else echo "::warning::deploy request: unknown function $s"; fi
+                done
+                slugs=$(echo $slugs | tr ' ' '\n' | sort -u | xargs)
               fi
             fi
           fi
