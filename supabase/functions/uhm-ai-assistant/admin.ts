@@ -12,6 +12,8 @@ import { detectKey, PROVIDER_IDS, type ProviderId, PROVIDERS } from "./providers
 import { esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
 
 const AI_COMMAND = commandRegex(["ai"]);
+/** The booking bot's private admin panel; we add our entry button to it. */
+const ADMIN_COMMAND = commandRegex(["admin"]);
 const CANCEL = /^(\/cancel|انصراف|لغو)$/i;
 const HTML = { parse_mode: "HTML", link_preview_options: { is_disabled: true } } as const;
 
@@ -221,6 +223,17 @@ export async function handleAdminMessage(m: any): Promise<boolean> {
     await rpc("session_clear", { p_user: user }).catch(() => null);
     await tg("sendMessage", { chat_id: m.chat.id, ...panelView(await rpc("admin_view")) });
     return true;
+  }
+
+  if (ADMIN_COMMAND.test(text)) {
+    // Not "handled": the booking bot shows its /admin panel further down the chain.
+    await rpc("session_clear", { p_user: user }).catch(() => null);
+    await tg("sendMessage", {
+      chat_id: m.chat.id,
+      text: "🤖 دستیار هوشمند ربات: افزودن و مدیریت کلیدهای API، راهنمای گرفتن کلید و سقف‌ها:",
+      reply_markup: kb([[b("🤖 دستیار هوشمند و کلیدهای API", "ai:p")]]),
+    });
+    return false;
   }
 
   const keyLike = detectKey(text);

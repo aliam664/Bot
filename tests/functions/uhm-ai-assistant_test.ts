@@ -235,8 +235,22 @@ Deno.test("add-key session: unknown text is deleted and the provider is asked", 
   assert(m.text.includes("نشناختم"));
   assert(m.reply_markup.inline_keyboard.flat().some((b: any) => b.callback_data === "ai:ap:cloudflare"));
 
-  const free = await run({ request: { headers: hook, body: privateMsg(ADMIN, "/admin") } });
-  assertEquals([handled(free), tgCalls(free, "deleteMessage").length], [false, 0]);
+  const other = await run({
+    request: { headers: hook, body: privateMsg(ADMIN, "/start") },
+    db: { "rpc:uhm_ai_session_get": { state: "await_key", provider: null } },
+  });
+  assertEquals([handled(other), tgCalls(other, "deleteMessage").length], [false, 0]);
+  assertEquals(rpcBodies(other, "session_clear").length, 1);
+});
+
+Deno.test("private /admin gets the AI panel button and still goes on to the booking panel", async () => {
+  const t = await run({ request: { headers: hook, body: privateMsg(ADMIN, "/admin") } });
+  assertEquals(handled(t), false);
+  const m = tgCalls(t, "sendMessage")[0];
+  assert(m.text.includes("کلیدهای API"), m.text);
+  assertEquals(m.reply_markup.inline_keyboard[0][0].callback_data, "ai:p");
+  const stranger = await run({ request: { headers: hook, body: privateMsg(501, "/admin") } });
+  assertEquals([handled(stranger), fetches(stranger).length], [false, 0]);
 });
 
 Deno.test("buttons: admin only; key list and how-to guide", async () => {
