@@ -1,5 +1,6 @@
 // Round lifecycle: start, post / move / edit the board, finish.
 import { playerName } from "../_shared/text.ts";
+import { type Block, blocked, blockText, gate, noticeBanned } from "../_shared/gate.ts";
 import { acBanned, BANNED_TEXT } from "./anticheat.ts";
 import { HTML, queueDelete, quiet, rpc, say, tg, where } from "./clients.ts";
 import { renderBoard, renderResult } from "./render.ts";
@@ -67,10 +68,32 @@ export const START_ERR: Record<string, string> = {
   no_words: Z`فعلاً کلمه~ی تازه~ای برای این طول ندارم؛ یه طول دیگه امتحان کن.`,
   invalid: Z`طول کلمه باید بین ۳ تا ۹ باشه؛ مثلاً «وردل ۶».`,
 };
-export async function start(chat: number, thread: number, from: any, mode: string, len: number | null) {
+/** Admin panel rules (game off, quiet mode, panel ban) for starting/playing Wordle. */
+export async function panelBlock(chat: number, user: number): Promise<{ why: Block; text: string } | null> {
+  const g = await gate(chat, user, "wordle");
+  const why = blocked(g);
+  return why ? { why, text: blockText(why, g!, "wordle") } : null;
+}
+
+/** `button`: started from an inline button — the caller shows panel blocks as a popup. */
+export async function start(
+  chat: number,
+  thread: number,
+  from: any,
+  mode: string,
+  len: number | null,
+  button = false,
+) {
   if (await acBanned(chat, from.id)) {
     await say(chat, thread, BANNED_TEXT, 20);
     return "banned";
+  }
+  const g = await gate(chat, from.id, "wordle");
+  const why = blocked(g);
+  if (why) {
+    if (!button && why === "banned") await noticeBanned(chat, from.id, g!);
+    else if (!button) await say(chat, thread, blockText(why, g!, "wordle"), 15);
+    return "panel";
   }
   const p = { p_chat: chat, p_thread: thread, p_user: from.id, p_name: playerName(from) };
   const res = mode === "ladder"

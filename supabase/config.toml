@@ -32,6 +32,9 @@ verify_jwt = false
 [functions.uhm-notification-worker]
 verify_jwt = false
 
+[functions.uhm-panel]
+verify_jwt = false
+
 [functions.uhm-rank-tags]
 verify_jwt = false
 

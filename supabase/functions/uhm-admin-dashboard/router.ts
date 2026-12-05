@@ -3,7 +3,7 @@
 import { commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { forwardUpdate } from "../_shared/http.ts";
-import { button } from "../_shared/keyboard.ts";
+import { button, webAppButton } from "../_shared/keyboard.ts";
 import { isAdmin, isPersonal } from "./access.ts";
 import { rpc, send, tg } from "./clients.ts";
 import { handleReportCallback, showHome } from "./group_reports.ts";
@@ -69,7 +69,10 @@ export async function handleUpdate(u: any): Promise<{ handled: boolean }> {
   }
   if (m?.chat?.type === "private" && isAdmin(m.from, m.chat) && ADMIN_COMMAND.test(String(m.text || ""))) {
     // Not "handled": the booking bot also answers /admin further down the chain.
-    await send(m.chat.id, "📊 برای دیدن گزارش کاربران و گروه‌ها:", [[button("🛡 پنل گزارش مدیران", "ad:home")]]);
+    await send(m.chat.id, "📊 برای دیدن گزارش کاربران و گروه‌ها:", [
+      [webAppButton("🛡 پنل زنده‌ی بازی‌ها")],
+      [button("🛡 پنل گزارش مدیران", "ad:home")],
+    ]);
   }
   return { handled: false };
 }

@@ -1,6 +1,7 @@
 // Fun games: /quiz (topic + level picker) /either /word /number, /score, /daily, number guesses, "fun:*" callbacks.
 import { isGroupChat } from "../../_shared/chat.ts";
 import { FUN_ALPHABET } from "../../_shared/games.ts";
+import { blocked, blockText, gate, noticeBanned } from "../../_shared/gate.ts";
 import { button, keyboard } from "../../_shared/keyboard.ts";
 import { enDigits, faNum, playerName } from "../../_shared/text.ts";
 import { answer, db, duelRpc, enqueueCleanup, extendCleanup, funRpc, syncMember, tg } from "../clients.ts";
@@ -19,7 +20,31 @@ import {
 } from "./quiz_topics.ts";
 import { ensureGroupGuide } from "../guide.ts";
 
-export async function funStart(chat: number, user: any, kind: string, filter: QuizFilter = {}) {
+const FUN_KINDS = ["quiz", "word", "number", "either"];
+
+/** Admin panel rules for starting a fun round; "random" avoids the kinds switched off in the panel. */
+async function funGate(chat: number, user: any, kind: string) {
+  const g = await gate(chat, user.id, kind === "random" ? "all" : kind);
+  const why = blocked(g);
+  if (why) return { block: { errorText: blockText(why, g!, kind), ban: why === "banned" ? g : null } };
+  if (kind === "random" && g?.off?.some((k) => FUN_KINDS.includes(k))) {
+    const on = FUN_KINDS.filter((k) => !g.off!.includes(k));
+    if (!on.length) return { block: { errorText: blockText("off", g, "random"), ban: null } };
+    return { kind: on[Math.floor(Math.random() * on.length)] };
+  }
+  return { kind };
+}
+
+/** Error of a start typed in the group: panel bans are told only to the player (privately). */
+export async function sayStartError(chat: number, user: any, res: any) {
+  if (res?.ban) await noticeBanned(chat, user.id, res.ban);
+  else if (res?.errorText) await tg("sendMessage", { chat_id: chat, text: res.errorText });
+}
+
+export async function funStart(chat: number, user: any, requested: string, filter: QuizFilter = {}) {
+  const ruled = await funGate(chat, user, requested);
+  if (ruled.block) return ruled.block;
+  const kind = ruled.kind!;
   const base = { p_chat: chat, p_user: user.id, p_kind: kind, p_force_golden: false };
   const filtered = kind === "quiz" && Boolean(filter.category || filter.level);
   let result: any;
@@ -84,8 +109,7 @@ export async function funQuizCommand(m: any, rest: string) {
     return;
   }
   if (filter.category || filter.level) {
-    const res = await funStart(chat, m.from, "quiz", filter);
-    if (res?.errorText) await tg("sendMessage", { chat_id: chat, text: res.errorText });
+    await sayStartError(chat, m.from, await funStart(chat, m.from, "quiz", filter));
     return;
   }
   await tg("sendMessage", { chat_id: chat, ...quizTopicMenu() });
@@ -253,6 +277,11 @@ export async function handleNumericInputs(m: any): Promise<boolean> {
 
   await enqueueCleanup(m.chat.id, m.message_id, m.date, "command");
   const round = open[0];
+  const g = await gate(m.chat.id, m.from.id, "number");
+  if (g?.banned) {
+    await noticeBanned(m.chat.id, m.from.id, g); // the guess is ignored; only the player is told
+    return true;
+  }
   const r = await funRpc("guess", {
     p_id: round.id,
     p_chat: m.chat.id,
@@ -349,6 +378,14 @@ export async function funCallback(q: any) {
   } else {
     await answer(q);
     return;
+  }
+
+  if (val !== "close") {
+    const g = await gate(chat, q.from.id, "fun", id);
+    if (g?.banned) {
+      await answer(q, blockText("banned", g), true);
+      return;
+    }
   }
 
   const r = await funRpc("action", {

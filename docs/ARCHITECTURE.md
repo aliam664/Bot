@@ -8,7 +8,7 @@
 
 | مسیر | چیست | چه کسی تغییرش می‌دهد |
 |---|---|---|
-| `supabase/functions/` | **کد اصلی و قابل‌نگهداری**: ۱۱ Edge Function، هرکدام در چند ماژول کوچک، به‌اضافه‌ی کتابخانه‌ی مشترک `_shared/` | شما (Pull Request) |
+| `supabase/functions/` | **کد اصلی و قابل‌نگهداری**: ۱۳ Edge Function، هرکدام در چند ماژول کوچک، به‌اضافه‌ی کتابخانه‌ی مشترک `_shared/` | شما (Pull Request) |
 | `supabase/live/functions/` | **کپی دقیق کدی که الان روی Supabase اجرا می‌شود** (مینیفای‌شده، تک‌فایلی). فقط مرجع مقایسه است | فقط ورک‌فلوی Sync — دستی ویرایش نکنید |
 | `tests/` | تست‌ها: Parity (مقایسه‌ی رفتار با نسخه‌ی زنده)، تست واحد `_shared` و تست تابع‌های جدید | شما |
 
@@ -42,6 +42,7 @@ Telegram
 | `uhm-wordle` (`jobs.ts`) | پایان دورهای وردل، مراحل نردبان، به‌روزرسانی راهنما | هر ۵ ثانیه، `x-uhm-job-secret` |
 | `uhm-wordchain-service` (`scheduler.ts`) | مراحل مسابقه، اعلام نتیجه‌ها، پایان دوئل‌ها | هر ۵ ثانیه (اگر سررسید دارد) + هر دقیقه |
 | `uhm-telegram-booking` (`jobs.ts`) | انقضای درخواست‌ها و یادآوری | `?job=1` + `x-uhm-job-secret` |
+| `uhm-panel` (`side.ts`) | هشدار جواب‌های مشکوک به ادمین‌ها، یادآوری اعلام برنده‌های هفته | هر ۳۰ ثانیه (اگر `uhm_panel_has_work`) |
 
 متن دقیق همه‌ی کرون‌جاب‌ها در `supabase/snapshots/cron_jobs.sql` است.
 
@@ -74,12 +75,13 @@ Supabase CLI هنگام Deploy، فایل‌های import‌شده از `../_sha
 | `supabase.ts` | `createRpc(prefix, fail)` و `createRest({ fail })` — دسترسی service-role به PostgREST |
 | `telegram.ts` | `postTelegram`، `callTelegram`، `createTelegram({ fail, after })`، `isNotModified`، `isAlreadyDeleted` |
 | `cleanup.ts` | `createCleanupQueue(db)` — صف حذف بعدی پیام‌های ربات در گروه |
-| `keyboard.ts` | `button(text, data)`، `keyboard(rows)` |
+| `keyboard.ts` | `button(text, data)`، `keyboard(rows)`، `webAppButton` و `PANEL_URL` (مینی‌اپ مدیریت) |
 | `text.ts` | `faNum` (ارقام فارسی)، `enDigits`، `oneLine`، `playerName` |
 | `time.ts` | تاریخ و ساعت به وقت تهران با تقویم شمسی |
 | `chat.ts` | `isGroupChat`، `validUserId`، `validGroupId` |
 | `bot.ts` | `BOT_USERNAME` و `commandRegex([...])` برای `/cmd` و `/cmd@UHM009_BOT` |
 | `games.ts` | تعریف اتاق‌های بازی، `splitBar`، راهنمای نسخه‌ی ۱ (مشترک group-fun و wordchain) |
+| `gate.ts` | قواعد پنل مدیریت برای بازی‌ها: `gate()` (کش ۱۰ ثانیه)، `blocked()`، `blockText()`، `noticeBanned()`، `groupQuiet()` — اگر جدول‌های پنل نباشند، بی‌اثر است |
 
 ## نقشه‌ی فایل‌ها
 
@@ -100,6 +102,8 @@ supabase/functions/
 │   └── duel/  duel.ts  parse.ts  render.ts دوئل‌های ۱ به ۱
 ├── uhm-admin-dashboard/
 │   └── index.ts  router.ts  access.ts  clients.ts  ui.ts  group_reports.ts  personal_cleanup.ts
+├── uhm-panel/                     API مینی‌اپ مدیریت (panel/) — docs/ADMIN_PANEL.md
+│   └── index.ts  auth.ts  ops.ts  side.ts  stream.ts  clients.ts  text.ts
 ├── uhm-wordchain-service/
 │   ├── index.ts  router.ts  clients.ts  util.ts  legacy_chain.ts  medals.ts  fun_cards.ts  scheduler.ts
 │   └── race/  race.ts  render.ts

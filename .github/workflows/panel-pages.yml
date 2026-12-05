@@ -1,0 +1,42 @@
+# Admin Mini App (panel/) → GitHub Pages: https://aliam664.github.io/Bot/
+# Static files only; all data comes from the uhm-panel Edge Function after Telegram
+# initData + TELEGRAM_ADMIN_IDS checks (see docs/ADMIN_PANEL.md). ?demo runs on fake data.
+name: Admin panel (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "panel/**"
+      - ".github/workflows/panel-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: panel-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Lint the panel
+        run: deno lint panel/ && deno fmt --check panel/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: panel
+      - id: deploy
+        uses: actions/deploy-pages@v4
