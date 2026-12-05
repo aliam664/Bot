@@ -11,6 +11,17 @@
     "updated_at": 1796471551568
   },
   {
+    "slug": "uhm-ai-assistant",
+    "name": "uhm-ai-assistant",
+    "version": 1,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_1/source/supabase/functions/uhm-ai-assistant/index.ts",
+    "created_at": 1796478204843,
+    "updated_at": 1796478204843
+  },
+  {
     "slug": "uhm-analytics-gateway",
     "name": "uhm-analytics-gateway",
     "version": 4,
@@ -46,13 +57,13 @@
   {
     "slug": "uhm-group-fun",
     "name": "uhm-group-fun",
-    "version": 14,
+    "version": 15,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_14/source/supabase/functions/uhm-group-fun/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_15/source/supabase/functions/uhm-group-fun/index.ts",
     "created_at": 1796225883241,
-    "updated_at": 1796471558896
+    "updated_at": 1796478206636
   },
   {
     "slug": "uhm-idle-cleanup",

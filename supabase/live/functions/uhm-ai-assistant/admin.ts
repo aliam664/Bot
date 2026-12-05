@@ -1,0 +1,445 @@
+// Admin panel in the bot's private chat: /ai, "ai:*" buttons and pasted keys.
+//
+// A pasted key is deleted from the chat immediately, never logged, validated against the
+// provider, classified (best free models first) and stored in Supabase Vault. The panel
+// only ever shows the last 4 characters.
+import { commandRegex } from "../_shared/bot.ts";
+import { answerCallback, rpc, tg, tgQuiet } from "./clients.ts";
+import { isAdminChat } from "./config.ts";
+import { GUIDES, KEY_FORMATS } from "./guides.ts";
+import { validateKey } from "./pool.ts";
+import { detectKey, PROVIDER_IDS, type ProviderId, PROVIDERS } from "./providers.ts";
+import { esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
+
+const AI_COMMAND = commandRegex(["ai"]);
+/** The booking bot's private admin panel; we add our entry button to it. */
+const ADMIN_COMMAND = commandRegex(["admin"]);
+const CANCEL = /^(\/cancel|انصراف|لغو)$/i;
+const HTML = { parse_mode: "HTML", link_preview_options: { is_disabled: true } } as const;
+
+type Button = { text: string; callback_data: string };
+const b = (text: string, callback_data: string): Button => ({ text, callback_data });
+const kb = (rows: Button[][]) => ({ inline_keyboard: rows });
+
+// ─── rendering ───────────────────────────────────────────────────────────────────────
+const REASONS: Record<string, string> = {
+  daily: "سهمیه‌ی روزانه",
+  rate: "محدودیت لحظه‌ای",
+  credit: "اعتبار حساب",
+  model: "مدل در دسترس نیست",
+  auth: "کلید رد شد",
+  error: "خطای سرویس",
+};
+const reasonLabel = (r: unknown) => REASONS[String(r || "").split(" · ")[0]] || "استراحت";
+const future = (iso: unknown, now: number) => !!iso && Date.parse(String(iso)) > now;
+const later = (a: unknown, b: unknown) => (!a ? b : !b ? a : Date.parse(String(a)) > Date.parse(String(b)) ? a : b);
+
+function slotState(k: any, m: any, now: number): string {
+  if (k.status === "invalid") return "⛔ نامعتبر";
+  if (k.status === "paused") return "⏸ متوقف";
+  if (!m.enabled) return `🚫 غیرفعال (${reasonLabel(m.cooldown_reason)})`;
+  const kc = future(k.cooldown_until, now), mc = future(m.cooldown_until, now);
+  if (kc || mc) {
+    const until = kc && mc ? later(k.cooldown_until, m.cooldown_until) : kc ? k.cooldown_until : m.cooldown_until;
+    return `⏳ تا ${tehranTime(String(until))} (${reasonLabel(kc ? k.cooldown_reason : m.cooldown_reason)})`;
+  }
+  return "🟢 آماده";
+}
+
+function keyState(k: any, now: number): string {
+  if (k.status === "invalid") return "⛔ نامعتبر";
+  if (k.status === "paused") return "⏸ متوقف";
+  if (future(k.cooldown_until, now)) return `⏳ تا ${tehranTime(k.cooldown_until)} (${reasonLabel(k.cooldown_reason)})`;
+  const models: any[] = k.models || [];
+  const usable = models.filter((m) => m.enabled);
+  const ready = usable.filter((m) => !future(m.cooldown_until, now));
+  if (!usable.length) return "🚫 مدل فعالی نداره";
+  if (!ready.length) {
+    const next = usable.map((m) => m.cooldown_until).sort()[0];
+    return `⏳ همه‌ی مدل‌ها تا ${tehranTime(next)}`;
+  }
+  return `🟢 ${faNum(ready.length)} از ${faNum(usable.length)} مدل آماده`;
+}
+
+const keyName = (k: any) =>
+  `${PROVIDERS[k.provider as ProviderId]?.emoji || "🔑"} ${
+    PROVIDERS[k.provider as ProviderId]?.title || k.provider
+  } …${k.hint}`;
+
+export function panelView(v: any) {
+  const s = v.settings || {};
+  const cap = v.capacity || {};
+  const keys: any[] = v.keys || [];
+  const today = v.today || {};
+  const count = (st: string) => keys.filter((k) => k.status === st).length;
+  const capLine = !keys.length
+    ? "⚪️ هنوز کلیدی ثبت نشده"
+    : Number(cap.available) > 0
+    ? `🟢 ${faNum(cap.available)} از ${faNum(cap.slots)} مدل آماده`
+    : `🔴 همه در استراحت${cap.next_at ? ` — برگشت حدود ${tehranTime(cap.next_at)}` : ""}`;
+  const text = `🤖 <b>دستیار هوشمند ربات — مدیریت</b>
+━━━━━━━━━━━━━━
+وضعیت: ${s.enabled ? "✅ روشن" : "⏸ خاموش"}
+ظرفیت الان: ${capLine}
+کلیدها: ${faNum(keys.length)} (${faNum(count("active"))} فعال، ${faNum(count("paused"))} متوقف، ${
+    faNum(count("invalid"))
+  } نامعتبر)
+امروز: ${faNum(today.answer || 0)} جواب · ${faNum(today.cache || 0)} از حافظه · ${faNum(today.busy || 0)} بی‌ظرفیت · ${
+    faNum(today.fail || 0)
+  } خطا
+صف انتظار: ${faNum(v.waiting || 0)} نفر
+سقف: هر نفر ${faNum(s.user_daily)} سوال در روز (فاصله ${faNum(s.min_gap_seconds)} ثانیه) · هر گروه ${
+    faNum(s.group_daily)
+  }
+
+کاربرها با ریپلای روی پیام ربات (یا تگ @UHM009_BOT) سوال می‌پرسن. وقتی ظرفیت همه‌ی کلیدها پر بشه، اسمشون تو صف می‌ره و با برگشتن ظرفیت تو گروه تگ می‌شن.`;
+  return {
+    text,
+    ...HTML,
+    reply_markup: kb([
+      [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
+      [b("📖 راهنمای گرفتن کلید", "ai:help"), b("⚙️ سقف‌ها", "ai:set")],
+      [b(s.enabled ? "⏸ خاموش کردن" : "▶️ روشن کردن", "ai:tog"), b("🔄 بروزرسانی", "ai:p")],
+    ]),
+  };
+}
+
+export function keysView(v: any) {
+  const now = Date.parse(v.now) || Date.now();
+  const keys: any[] = v.keys || [];
+  const lines = keys.map((k, i) => `${faNum(i + 1)}. ${esc(keyName(k))} — ${keyState(k, now)}`);
+  const text = `📋 <b>کلیدهای ثبت‌شده</b>\n\n${lines.join("\n") || "هنوز کلیدی ثبت نشده."}\n\n` +
+    `ربات خودش بین کلیدها می‌چرخه: کلیدی که به سقفش رسیده تا زمان پر شدن دوباره کنار گذاشته می‌شه و از بقیه استفاده می‌شه.`;
+  const rows = keys.map((k, i) => [b(`${faNum(i + 1)} · ${keyName(k)}`, `ai:k:${k.id}`)]);
+  rows.push([b("➕ افزودن کلید", "ai:add"), b("« پنل", "ai:p")]);
+  return { text, ...HTML, reply_markup: kb(rows) };
+}
+
+export function keyView(v: any, id: number, note = "") {
+  const now = Date.parse(v.now) || Date.now();
+  const k = (v.keys || []).find((x: any) => Number(x.id) === id);
+  if (!k) return keysView(v);
+  const models = (k.models || []).map((m: any) => `• <code>${esc(m.model)}</code> — ${slotState(k, m, now)}`);
+  const text = `${esc(keyName(k))}\n━━━━━━━━━━━━━━\n` +
+    `وضعیت: ${keyState(k, now)}\n` +
+    `ثبت: ${tehranTime(k.created_at)} · آخرین جواب موفق: ${tehranTime(k.last_ok_at)}\n` +
+    `جواب موفق: ${faNum(k.ok_total)} · خطا/سقف: ${faNum(k.fail_total)}\n\n` +
+    `مدل‌ها (به ترتیب اولویت):\n${models.join("\n") || "—"}` +
+    (k.last_error ? `\n\nآخرین خطا: <code>${esc(String(k.last_error).slice(0, 160))}</code>` : "") +
+    (note ? `\n\n${note}` : "");
+  const rows = [
+    [b("🧪 تست و طبقه‌بندی دوباره", `ai:kt:${k.id}`)],
+    [
+      k.status === "paused" ? b("▶️ فعال کردن", `ai:ks:${k.id}`) : b("⏸ توقف", `ai:ks:${k.id}`),
+      b("🗑 حذف", `ai:kd:${k.id}`),
+    ],
+    [b("« کلیدها", "ai:keys")],
+  ];
+  if (k.status === "invalid") rows[1].shift();
+  return { text, ...HTML, reply_markup: kb(rows) };
+}
+
+export function helpView() {
+  const text =
+    `📖 <b>راهنمای گرفتن کلید</b>\n\nدستیار با ۴ سرویس رایگان کار می‌کنه. از هر کدوم می‌تونی چند کلید بدی؛ ربات خودش نوعشون رو تشخیص می‌ده، بهترین مدل‌های رایگان هر کلید رو پیدا می‌کنه و بینشون می‌چرخه.\n\n${KEY_FORMATS}\n\nسرویس رو انتخاب کن تا قدم‌به‌قدم بگم چطور کلید بگیری:`;
+  const rows = [
+    [b(`${PROVIDERS.gemini.emoji} Gemini`, "ai:h:gemini"), b(`${PROVIDERS.groq.emoji} Groq`, "ai:h:groq")],
+    [
+      b(`${PROVIDERS.openrouter.emoji} OpenRouter`, "ai:h:openrouter"),
+      b(`${PROVIDERS.cloudflare.emoji} Cloudflare`, "ai:h:cloudflare"),
+    ],
+    [b("« پنل", "ai:p")],
+  ];
+  return { text, ...HTML, reply_markup: kb(rows) };
+}
+
+export function guideView(p: ProviderId) {
+  return {
+    text: GUIDES[p],
+    ...HTML,
+    reply_markup: kb([[b(`➕ افزودن کلید ${PROVIDERS[p].title}`, `ai:ap:${p}`)], [b("« راهنما", "ai:help")]]),
+  };
+}
+
+export function settingsView(v: any) {
+  const s = v.settings || {};
+  const text = `⚙️ <b>سقف‌های استفاده</b>\n\n` +
+    `• هر نفر: ${faNum(s.user_daily)} سوال در روز\n• هر گروه: ${faNum(s.group_daily)} سوال در روز\n` +
+    `• فاصله‌ی بین دو سوال هر نفر: ${faNum(s.min_gap_seconds)} ثانیه\n\n` +
+    `روز به وقت تهران حساب می‌شه. جواب‌هایی که از حافظه میان و سوال‌های ادمین‌های ربات حساب نمی‌شن.`;
+  const row = (label: string, key: string) => [b("➖", `ai:s${key}:-`), b(label, "ai:noop"), b("➕", `ai:s${key}:+`)];
+  return {
+    text,
+    ...HTML,
+    reply_markup: kb([
+      row(`هر نفر: ${faNum(s.user_daily)}`, "u"),
+      row(`هر گروه: ${faNum(s.group_daily)}`, "g"),
+      row(`فاصله: ${faNum(s.min_gap_seconds)} ث`, "f"),
+      [b("« پنل", "ai:p")],
+    ]),
+  };
+}
+
+function addView(provider: ProviderId | null) {
+  const p = provider ? PROVIDERS[provider] : null;
+  const text = p
+    ? `➕ <b>افزودن کلید ${
+      esc(p.title)
+    }</b>\n\nکلید رو همین‌جا بفرست. پیامت بلافاصله پاک می‌شه و کلید رمزنگاری‌شده ذخیره می‌شه.${
+      provider === "cloudflare" ? "\n\nAccount ID و توکن رو تو یه پیام بفرست." : ""
+    }`
+    : `➕ <b>افزودن کلید</b>\n\nکلید رو همین‌جا بفرست؛ نوعش خودکار تشخیص داده می‌شه:\n${KEY_FORMATS}\n\n` +
+      `🔒 پیامت بلافاصله پاک می‌شه، کلید فقط رمزنگاری‌شده (Supabase Vault) ذخیره می‌شه و هیچ‌جا کامل نشون داده نمی‌شه.`;
+  return {
+    text,
+    ...HTML,
+    reply_markup: kb([[
+      b("📖 راهنمای گرفتن کلید", provider ? `ai:h:${provider}` : "ai:help"),
+      b("✖️ انصراف", "ai:cancel"),
+    ]]),
+  };
+}
+
+const providerButtons = () =>
+  kb([
+    PROVIDER_IDS.slice(0, 2).map((p) => b(`${PROVIDERS[p].emoji} ${PROVIDERS[p].title}`, `ai:ap:${p}`)),
+    PROVIDER_IDS.slice(2).map((p) => b(`${PROVIDERS[p].emoji} ${PROVIDERS[p].title}`, `ai:ap:${p}`)),
+    [b("✖️ انصراف", "ai:cancel")],
+  ]);
+
+// ─── private messages ────────────────────────────────────────────────────────────────
+/**
+ * Claims an admin's private message when it is /ai, part of an "add key" session, or
+ * contains something that looks like a provider key (so it never reaches the analytics
+ * logger further down the webhook chain). Returns whether it was handled.
+ */
+export async function handleAdminMessage(m: any): Promise<boolean> {
+  if (!isAdminChat(m.from, m.chat)) return false;
+  const text = typeof m.text === "string" ? m.text.trim() : "";
+  if (!text) return false;
+  const user = m.from.id;
+
+  if (AI_COMMAND.test(text)) {
+    await rpc("session_clear", { p_user: user }).catch(() => null);
+    await tg("sendMessage", { chat_id: m.chat.id, ...panelView(await rpc("admin_view")) });
+    return true;
+  }
+
+  if (ADMIN_COMMAND.test(text)) {
+    // Not "handled": the booking bot shows its /admin panel further down the chain.
+    await rpc("session_clear", { p_user: user }).catch(() => null);
+    await tg("sendMessage", {
+      chat_id: m.chat.id,
+      text: "🤖 دستیار هوشمند ربات: افزودن و مدیریت کلیدهای API، راهنمای گرفتن کلید و سقف‌ها:",
+      reply_markup: kb([[b("🤖 دستیار هوشمند و کلیدهای API", "ai:p")]]),
+    });
+    return false;
+  }
+
+  const keyLike = detectKey(text);
+  let session: any = null;
+  if (!keyLike) {
+    session = await rpc("session_get", { p_user: user }).catch(() => null);
+    if (!session) return false;
+    if (text.startsWith("/") && !CANCEL.test(text)) {
+      await rpc("session_clear", { p_user: user }).catch(() => null);
+      return false; // another command: leave the session
+    }
+  }
+
+  // From here on the message is ours and may hold a key: remove it from the chat first.
+  await tgQuiet("deleteMessage", { chat_id: m.chat.id, message_id: m.message_id });
+  if (session && CANCEL.test(text)) {
+    await rpc("session_clear", { p_user: user }).catch(() => null);
+    await tg("sendMessage", { chat_id: m.chat.id, ...panelView(await rpc("admin_view")) });
+    return true;
+  }
+  await addKey(m.chat.id, user, text, (session?.provider as ProviderId) || null);
+  return true;
+}
+
+async function addKey(chat: number, user: number, text: string, forced: ProviderId | null) {
+  const det = detectKey(text, forced);
+  if (!det) {
+    await rpc("session_set", { p_user: user, p_state: "await_key", p_provider: forced }).catch(() => null);
+    await tg("sendMessage", {
+      chat_id: chat,
+      text:
+        `❓ این پیام رو به‌عنوان کلید نشناختم (پیامت پاک شد).\nنوع کلید رو انتخاب کن و دوباره بفرست:\n${KEY_FORMATS}`,
+      ...HTML,
+      reply_markup: providerButtons(),
+    });
+    return;
+  }
+  await rpc("session_clear", { p_user: user }).catch(() => null);
+  const p = PROVIDERS[det.provider];
+  const hint = keyHint(det.secret);
+  const status = await tg("sendMessage", {
+    chat_id: chat,
+    text: `⏳ کلید ${esc(p.title)} …${
+      esc(hint)
+    } دریافت شد و پیامت پاک شد.\nدر حال بررسی کلید و پیدا کردن بهترین مدل‌های رایگان…`,
+    ...HTML,
+  });
+  const edit = (payload: Record<string, unknown>) =>
+    tg("editMessageText", { chat_id: chat, message_id: status.message_id, ...payload });
+
+  const v = await validateKey(det.provider, det.secret);
+  if (!v.ok) {
+    return edit({
+      text: `❌ کلید ${esc(p.title)} …${esc(hint)} اضافه نشد.\n${esc(v.error)}`,
+      ...HTML,
+      reply_markup: kb([[b("🔁 کلید دیگه", "ai:add"), b("📖 راهنما", `ai:h:${det.provider}`)], [b("« پنل", "ai:p")]]),
+    });
+  }
+  const r = await rpc("key_add", {
+    p_provider: det.provider,
+    p_secret: det.secret,
+    p_hash: await sha256Hex(det.secret),
+    p_hint: hint,
+    p_models: v.models,
+    p_added_by: user,
+    p_cooldown_until: v.keyCooldown?.until || null,
+    p_cooldown_reason: v.keyCooldown?.reason || null,
+  });
+  if (r?.error === "duplicate") {
+    return edit({
+      text: `ℹ️ این کلید ${esc(p.title)} …${esc(hint)} قبلاً ثبت شده بود.`,
+      ...HTML,
+      reply_markup: kb([[b("📋 کلیدها", "ai:keys"), b("« پنل", "ai:p")]]),
+    });
+  }
+  const now = Date.now();
+  const lines = v.models.map((m) =>
+    `• <code>${esc(m.model)}</code> — ${
+      v.keyCooldown
+        ? `⏳ تا ${tehranTime(v.keyCooldown.until)} (${reasonLabel(v.keyCooldown.reason)})`
+        : future(m.cooldown_until, now)
+        ? `⏳ تا ${tehranTime(m.cooldown_until)} (${reasonLabel(m.cooldown_reason)})`
+        : m.model === v.working
+        ? "🟢 تست شد"
+        : "🟢 آماده"
+    }`
+  );
+  return edit({
+    text: `✅ کلید ${esc(p.title)} …${esc(hint)} اضافه شد و رمزنگاری‌شده ذخیره شد.\n\nمدل‌ها به ترتیب اولویت:\n${
+      lines.join("\n")
+    }`,
+    ...HTML,
+    reply_markup: kb([[b("➕ کلید بعدی", "ai:add"), b("📋 کلیدها", "ai:keys")], [b("« پنل", "ai:p")]]),
+  });
+}
+
+// ─── buttons ─────────────────────────────────────────────────────────────────────────
+const STEPS: Record<string, { field: string; param: string; step: number }> = {
+  u: { field: "user_daily", param: "p_user_daily", step: 1 },
+  g: { field: "group_daily", param: "p_group_daily", step: 5 },
+  f: { field: "min_gap_seconds", param: "p_min_gap", step: 5 },
+};
+
+export async function handleCallback(q: any) {
+  const msg = q.message;
+  if (!isAdminChat(q.from, msg?.chat)) return answerCallback(q, "این بخش فقط برای ادمین‌های ربات است.", true);
+  const data = String(q.data || "");
+  const [, action = "", arg = ""] = data.split(":");
+  const edit = (payload: Record<string, unknown>) =>
+    tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, ...payload });
+  const view = () => rpc("admin_view");
+  const id = Number(arg);
+
+  switch (action) {
+    case "p":
+      await answerCallback(q);
+      return edit(panelView(await view()));
+    case "tog": {
+      const v = await view();
+      await rpc("settings_update", { p_enabled: !v.settings?.enabled });
+      await answerCallback(q, v.settings?.enabled ? "دستیار خاموش شد" : "دستیار روشن شد");
+      return edit(panelView(await view()));
+    }
+    case "add":
+    case "ap": {
+      const provider = action === "ap" && (PROVIDER_IDS as string[]).includes(arg) ? (arg as ProviderId) : null;
+      await rpc("session_set", { p_user: q.from.id, p_state: "await_key", p_provider: provider });
+      await answerCallback(q);
+      return edit(addView(provider));
+    }
+    case "cancel":
+      await rpc("session_clear", { p_user: q.from.id }).catch(() => null);
+      await answerCallback(q, "لغو شد");
+      return edit(panelView(await view()));
+    case "keys":
+      await answerCallback(q);
+      return edit(keysView(await view()));
+    case "k":
+      await answerCallback(q);
+      return edit(keyView(await view(), id));
+    case "ks": {
+      const k = ((await view()).keys || []).find((x: any) => Number(x.id) === id);
+      if (k) await rpc("key_set_status", { p_id: id, p_status: k.status === "paused" ? "active" : "paused" });
+      await answerCallback(q, k?.status === "paused" ? "کلید فعال شد" : "کلید متوقف شد");
+      return edit(keyView(await view(), id));
+    }
+    case "kt": {
+      await answerCallback(q, "در حال تست کلید…");
+      const k = await rpc("key_secret", { p_id: id });
+      if (!k?.secret) return edit(keysView(await view()));
+      const v = await validateKey(k.provider, k.secret);
+      let note: string;
+      if (v.ok) {
+        await rpc("key_refresh", {
+          p_id: id,
+          p_models: v.models,
+          p_cooldown_until: v.keyCooldown?.until || null,
+          p_cooldown_reason: v.keyCooldown?.reason || null,
+        });
+        note = "✅ تست شد و مدل‌ها دوباره طبقه‌بندی شدن.";
+      } else {
+        const rejected = /رد شد/.test(v.error);
+        await rpc("slot_result", {
+          p_key: id,
+          p_model: "",
+          p_outcome: rejected ? "invalid" : "error",
+          p_reason: `${rejected ? "auth" : "error"} · ${v.error}`.slice(0, 200),
+        });
+        note = `❌ ${esc(v.error)}`;
+      }
+      return edit(keyView(await view(), id, note));
+    }
+    case "kd": {
+      await answerCallback(q);
+      const k = ((await view()).keys || []).find((x: any) => Number(x.id) === id);
+      if (!k) return edit(keysView(await view()));
+      return edit({
+        text: `🗑 کلید ${esc(keyName(k))} حذف بشه؟\nکلید از Vault هم پاک می‌شه و قابل برگشت نیست.`,
+        ...HTML,
+        reply_markup: kb([[b("✅ بله، حذف کن", `ai:kdy:${id}`), b("✖️ نه", `ai:k:${id}`)]]),
+      });
+    }
+    case "kdy":
+      await rpc("key_delete", { p_id: id });
+      await answerCallback(q, "کلید حذف شد");
+      return edit(keysView(await view()));
+    case "help":
+      await answerCallback(q);
+      return edit(helpView());
+    case "h":
+      await answerCallback(q);
+      return (PROVIDER_IDS as string[]).includes(arg) ? edit(guideView(arg as ProviderId)) : edit(helpView());
+    case "set":
+      await answerCallback(q);
+      return edit(settingsView(await view()));
+    case "su":
+    case "sg":
+    case "sf": {
+      const st = STEPS[action[1]];
+      const v = await view();
+      const cur = Number(v.settings?.[st.field] || 0);
+      await rpc("settings_update", { [st.param]: arg === "-" ? cur - st.step : cur + st.step });
+      await answerCallback(q);
+      return edit(settingsView(await view()));
+    }
+    default:
+      return answerCallback(q);
+  }
+}

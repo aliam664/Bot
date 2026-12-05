@@ -1,9 +1,12 @@
 // Routes one Telegram update (called by uhm-wordle):
+//   0. AI assistant admin traffic ("ai:*" buttons, admins' private messages) → uhm-ai-assistant
 //   1. dashboard traffic → uhm-admin-dashboard (which may hand it to uhm-wordchain-service)
-//   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses
+//   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses,
+//      then group questions to the bot (reply to the bot / tag) → uhm-ai-assistant
 //   3. everything else → uhm-dooz-gateway
-import { commandRegex } from "../_shared/bot.ts";
+import { BOT_USERNAME, commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
+import { ADMIN_IDS, BOT_ID } from "../_shared/env.ts";
 import { forwardUpdate } from "../_shared/http.ts";
 import { enqueueCleanup, syncMember, tg } from "./clients.ts";
 import { ensureCommands } from "./commands.ts";
@@ -14,7 +17,11 @@ import { funCallback, funDaily, funQuizCommand, funScore, funStart, handleNumeri
 import { handleGuideCommand } from "./guide.ts";
 
 const DASHBOARD = "uhm-admin-dashboard";
+const AI = "uhm-ai-assistant";
 const NEXT = "uhm-dooz-gateway";
+/** Something that looks like an AI provider API key (never forwarded to the analytics logger). */
+const KEY_LIKE = /AIza[0-9A-Za-z_\-]{35}|gsk_[0-9A-Za-z]{40,}|sk-or-[0-9A-Za-z\-]{32,}/;
+const MENTION = new RegExp(`@${BOT_USERNAME}\\b`, "i");
 const DASHBOARD_COMMAND = commandRegex(["dashboard"]);
 const ADMIN_COMMAND = commandRegex(["admin"]);
 /** "پین راهنما" / "پین بازی" — pin the guide. */
@@ -28,9 +35,46 @@ export async function forward(update: unknown) {
   if (!r.ok || t === "Error") throw Error("dooz gateway failed");
 }
 
+/** Hands the update to uhm-ai-assistant; true when it took it. Failures mean "not handled". */
+async function askAssistant(u: unknown): Promise<boolean> {
+  try {
+    const r = await forwardUpdate(AI, u);
+    if (!r.ok) throw Error(`status ${r.status}`);
+    return (await r.json())?.handled === true;
+  } catch (e) {
+    console.error("ai assistant forwarding failed", String(e));
+    return false;
+  }
+}
+
+const isAdminPrivate = (m: any) =>
+  m?.chat?.type === "private" && !!m.from?.id && !m.from.is_bot && String(m.from.id) === String(m.chat.id) &&
+  ADMIN_IDS.includes(String(m.from.id));
+
+/** A group message replying to the bot or tagging it (the assistant decides if it is a question). */
+const addressesBot = (m: any) =>
+  typeof m.text === "string" && !m.text.trim().startsWith("/") &&
+  ((!!BOT_ID && Number(m.reply_to_message?.from?.id) === BOT_ID) || MENTION.test(m.text));
+
 export async function handleUpdate(u: any) {
   const m = u.message;
   const q = u.callback_query;
+
+  // ── 0. AI assistant admin panel ──────────────────────────────────────────
+  if (q?.data?.startsWith("ai:")) {
+    if (await askAssistant(u)) return;
+    throw Error("ai assistant unavailable");
+  }
+  if (isAdminPrivate(m) && typeof m.text === "string") {
+    if (await askAssistant(u)) return;
+    // Assistant down: a pasted key must still never reach the analytics logger.
+    if (KEY_LIKE.test(m.text)) {
+      try {
+        await tg("deleteMessage", { chat_id: m.chat.id, message_id: m.message_id });
+      } catch (_) { /* best effort */ }
+      return;
+    }
+  }
 
   // ── 1. Admin dashboard ───────────────────────────────────────────────────
   const dashboardOnly = q?.data?.startsWith("ad:") ||
@@ -107,6 +151,9 @@ export async function handleUpdate(u: any) {
     }
 
     if (m.text && Number.isSafeInteger(m.message_id) && (await handleNumericInputs(m))) return;
+
+    // Questions to the bot → AI help assistant.
+    if (addressesBot(m) && (await askAssistant(u))) return;
   }
 
   // ── 4. Everything else ───────────────────────────────────────────────────
