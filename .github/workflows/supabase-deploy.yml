@@ -114,7 +114,7 @@ jobs:
       - uses: supabase/setup-cli@v1
         if: steps.plan.outputs.functions == 'true' || steps.plan.outputs.migrations == 'true'
         with:
-          version: latest
+          version: 3.5.0   # pinned: CLI releases change behaviour (v3 requires --yes for hosted changes)
 
       - name: Do not overwrite changes made on Supabase
         if: steps.plan.outputs.functions == 'true'
@@ -130,7 +130,13 @@ jobs:
               echo "::error::$dir has no index.ts — refusing to deploy an empty function"; exit 1
             fi
             echo "::group::deploy $slug"
-            supabase functions deploy "$slug" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+            if ! supabase functions deploy "$slug" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api --yes 2>&1 | tee /tmp/deploy.log; then
+              echo "::endgroup::"
+              # Surface the CLI error as an annotation (visible on the run page and via the API).
+              msg=$(tail -n 25 /tmp/deploy.log | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+              echo "::error title=deploy $slug failed::$msg"
+              exit 1
+            fi
             echo "::endgroup::"
           done
 
@@ -157,5 +163,5 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$SUPABASE_DB_PASSWORD" ] || { echo "::error::SUPABASE_DB_PASSWORD secret is required for migrations"; exit 1; }
-          supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-          supabase db push --linked --password "$SUPABASE_DB_PASSWORD"
+          supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD" --yes
+          supabase db push --linked --password "$SUPABASE_DB_PASSWORD" --yes
