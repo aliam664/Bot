@@ -2,28 +2,26 @@
 // continues the webhook chain when the answer is {handled:false}):
 //   • "ai:*" buttons and admin private messages (/ai, add-key session, pasted keys)
 //   • group questions: reply to the bot's message / tag @UHM009_BOT
+//   • knowledge base: /learn by group admins, 👍/👎 under answers ("ai:fb:*", anyone)
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
 // is not held up by the AI provider.
 import { isGroupChat } from "../_shared/chat.ts";
 import { answerCallback } from "./clients.ts";
 import { handleAdminMessage, handleCallback } from "./admin.ts";
 import { answerGroup, groupTrigger } from "./group.ts";
+import { background } from "./background.ts";
+import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
 
-/** Runs a task after the response when the runtime supports it, inline otherwise (tests). */
-export function background(task: () => Promise<unknown>): Promise<void> {
-  const run = () => task().then(() => undefined, (e) => console.error("ai background failure", String(e)));
-  const rt = (globalThis as any).EdgeRuntime;
-  if (rt?.waitUntil) {
-    rt.waitUntil(run());
-    return Promise.resolve();
-  }
-  return run();
-}
+export { background };
 
 export async function handleUpdate(u: any): Promise<boolean> {
   const q = u?.callback_query;
   const m = u?.message;
 
+  if (typeof q?.data === "string" && q.data.startsWith("ai:fb:")) {
+    await feedbackCallback(q);
+    return true;
+  }
   if (typeof q?.data === "string" && q.data.startsWith("ai:")) {
     try {
       await handleCallback(q);
@@ -44,6 +42,10 @@ export async function handleUpdate(u: any): Promise<boolean> {
     }
   }
 
+  if (isGroupChat(m?.chat) && isLearn(m)) {
+    await background(() => learnInGroup(m));
+    return true;
+  }
   if (isGroupChat(m?.chat)) {
     const t = groupTrigger(m);
     if (!t) return false;

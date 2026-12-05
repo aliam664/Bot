@@ -6,7 +6,22 @@ import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
 import { notifyAdmins, rpc, sendGroup, tgQuiet } from "./clients.ts";
 import { ANSWER_KEEP_MIN, BOT_ID, isAdminUser, KNOWLEDGE_VERSION, MAX_QUESTION_CHARS } from "./config.ts";
-import { ask } from "./pool.ts";
+import {
+  buildKbMessages,
+  type Card,
+  CARDS_PER_ANSWER,
+  DONT_KNOW,
+  isDirect,
+  isNoAnswer,
+  isRelevant,
+  kbWords,
+  scoreCards,
+  type ScoredCard,
+  takeRefs,
+  topicOf,
+} from "./kb.ts";
+import { sendPhotos } from "./media.ts";
+import { ask, complete } from "./pool.ts";
 import { faNum, normalizeQuestion, sha256Hex, tehranTime } from "./text.ts";
 
 const MENTION = new RegExp(`@${BOT_USERNAME}\\b`, "gi");
@@ -74,6 +89,45 @@ const replyTo = (m: any, text: string, extra: Record<string, unknown> = {}) => (
 
 const say = (m: any, text: string, keepMin = 5) => sendGroup(replyTo(m, text), keepMin);
 
+const feedback = (id: number) => ({
+  inline_keyboard: [[
+    { text: "👍 حل شد", callback_data: `ai:fb:${id}:1` },
+    { text: "👎 حل نشد", callback_data: `ai:fb:${id}:0` },
+  ]],
+});
+
+/** An answer built from cards: text + 👍/👎 + the photos of the cards it used. */
+async function deliver(m: any, text: string, used: Card[], scope: string) {
+  await sendGroup(replyTo(m, text, used.length ? { reply_markup: feedback(used[0].id) } : {}), ANSWER_KEEP_MIN);
+  const withPhotos = used.find((c) => c.photos?.length);
+  if (withPhotos) {
+    await sendPhotos(withPhotos.id, withPhotos.photos!, {
+      chat_id: m.chat.id,
+      reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+      ...(m.is_topic_message && m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}),
+    }, ANSWER_KEEP_MIN).catch(() => 0);
+  }
+  if (used.length) await rpc("kb_hit", { p_ids: used.map((c) => c.id) }).catch(() => null);
+  await rpc("note", { p_what: scope }).catch(() => null);
+}
+
+/** A model answer that may cite cards as [[n]]. */
+function fromCards(m: any, raw: string, cards: ScoredCard[], scope: string) {
+  const r = takeRefs(raw, cards.length);
+  if (!r.text) return dontKnow(m, "");
+  return deliver(m, r.text, r.used.map((i) => cards[i]), scope);
+}
+
+/** Honest "not yet": the question goes to the admins' list of things to teach. */
+async function dontKnow(m: any, question: string) {
+  if (question) {
+    const hash = await sha256Hex(`unanswered|${normalizeQuestion(question)}`);
+    await rpc("kb_unanswered_add", { p_hash: hash, p_question: question, p_chat: m.chat.id }).catch(() => null);
+  }
+  await rpc("note", { p_what: "kb_unknown" }).catch(() => null);
+  return say(m, DONT_KNOW, ANSWER_KEEP_MIN);
+}
+
 export const INTRO_TEXT = "سلام! 👋 من دستیار راهنمای ربات‌ام.\n" +
   "سوالت درباره‌ی بازی‌ها، دستورها و امتیازها رو با تگ من یا با ریپلای روی پیام‌هام بپرس.\n" +
   "راهنمای کامل: /guide";
@@ -84,12 +138,29 @@ export async function answerGroup(m: any, question: string) {
     return say(m, `سوالت خیلی طولانیه؛ لطفاً کوتاه‌تر بپرس (حداکثر ${faNum(MAX_QUESTION_CHARS)} حرف) 🙏`);
   }
 
+  // 0. The group's knowledge cards (no AI call for a near-exact match, nor for a game
+  //    question no card knows — then the honest answer is "I don't know yet").
+  const topic = topicOf(question);
+  const words = kbWords(question);
+  let cards: ScoredCard[] = [];
+  let rev = 0;
+  if (words.length && topic !== "bot") {
+    const found = await rpc("kb_search", { p_words: words, p_limit: CARDS_PER_ANSWER + 2 }).catch(() => null);
+    rev = Number(found?.rev || 0);
+    cards = scoreCards(words, found?.items || []).filter(isRelevant).slice(0, CARDS_PER_ANSWER);
+  }
+  if (cards[0] && isDirect(cards[0], words)) return deliver(m, `💡 ${cards[0].solution}`, [cards[0]], "kb_direct");
+  const fromKb = cards.length > 0;
+  if (!fromKb && topic === "game") return dontKnow(m, question);
+
   // 1. Same question answered before? (does not count against the limits)
-  const qhash = await sha256Hex(`v${KNOWLEDGE_VERSION}|${normalizeQuestion(question)}`);
+  const qhash = await sha256Hex(
+    `v${KNOWLEDGE_VERSION}|${fromKb ? `kb${rev}|` : ""}${normalizeQuestion(question)}`,
+  );
   const cached = await rpc("cache_get", { p_hash: qhash }).catch(() => null);
   if (typeof cached === "string" && cached) {
     await rpc("note", { p_what: "cache" }).catch(() => null);
-    return say(m, cached, ANSWER_KEEP_MIN);
+    return fromKb ? fromCards(m, cached, cards, "kb_cache") : say(m, cached, ANSWER_KEEP_MIN);
   }
 
   // 2. Daily limits (bot admins are unlimited).
@@ -120,9 +191,14 @@ export async function answerGroup(m: any, question: string) {
     action: "typing",
     ...(m.is_topic_message && m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}),
   });
-  const res = await ask(question);
+  const res = fromKb ? await complete(buildKbMessages(question, cards)) : await ask(question);
+  if (res.ok && isNoAnswer(res.text)) {
+    await rpc("quota_refund", { p_chat: m.chat.id, p_user: m.from.id }).catch(() => null);
+    return dontKnow(m, question);
+  }
   if (res.ok) {
     await rpc("cache_put", { p_hash: qhash, p_answer: res.text }).catch(() => null);
+    if (fromKb) return fromCards(m, res.text, cards, "kb_answer");
     await rpc("note", { p_what: "answer" }).catch(() => null);
     return say(m, res.text, ANSWER_KEEP_MIN);
   }

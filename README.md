@@ -50,7 +50,8 @@
 │   ├── ARCHITECTURE.md               ← نقشه‌ی کامل کد، مسیر آپدیت‌ها، کتابخانه‌ی مشترک
 │   ├── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
 │   ├── QUIZ_BANK.md                  ← بانک سوال کوییز: ۸ موضوع × ۳ سطح، افزودن سوال، مجوز OpenTDB
-│   └── AI_ASSISTANT.md               ← دستیار هوشمند: مخزن کلید چندسرویسه، پنل /ai، سقف‌ها، صف انتظار
+│   ├── AI_ASSISTANT.md               ← دستیار هوشمند: مخزن کلید چندسرویسه، پنل /ai، سقف‌ها، صف انتظار
+│   └── AI_KNOWLEDGE.md               ← دانشنامه‌ی گروه: یادگیری از گفت‌وگوها، /learn، جواب از کارت‌ها
 ├── content/quiz/                     ← ✏️ سوال‌های کوییز به‌صورت JSON (۸ فایل، ۷۳۶ سوال)
 ├── scripts/
 │   ├── new_function.ts               ← ساخت تابع جدید با ساختار استاندارد + تست (deno task new-function)
@@ -197,7 +198,8 @@ flowchart TD
 | `/score` | لیگ هفتگی |
 | `/daily` | چالش روزانه |
 | `/medals` | مدال‌ها |
-| ریپلای روی پیام ربات / تگ `@UHM009_BOT` | 🤖 دستیار هوشمند: جواب سوال درباره‌ی بازی‌ها و دستورها (هر نفر ۵ و هر گروه ۴۰ سوال در روز) — [جزئیات](docs/AI_ASSISTANT.md) |
+| ریپلای روی پیام ربات / تگ `@UHM009_BOT` | 🤖 دستیار هوشمند: جواب سوال درباره‌ی بازی‌ها و دستورها (هر نفر ۵ و هر گروه ۴۰ سوال در روز) و مشکلات Assetto Corsa از دانشنامه‌ی گروه — [جزئیات](docs/AI_ASSISTANT.md)، [دانشنامه](docs/AI_KNOWLEDGE.md) |
+| `/learn` (فقط ادمین‌های گروه) | 📚 یاد دادن راه‌حل به ربات: ریپلای روی سوال یا جواب، یا `مشکل :: راه‌حل` |
 | `/guide` ، `/help` ، `/pin` | راهنما و پین کردن آن («پین راهنما»، «راهنمای بازی») |
 
 **پیوی ربات:** `/start` (درخواست نوبت، نوبت‌های من، بررسی عضویت در کانال اجباری `@UhmChannel009`)، `/admin` (پنل ادمین‌ها)، `/ai` یا دکمه‌ی «🤖 دستیار هوشمند و کلیدهای API» زیر `/admin` (پنل دستیار هوشمند برای ادمین‌ها: افزودن کلید، وضعیت کلیدها، راهنمای گرفتن کلید، سقف‌ها).
@@ -224,7 +226,7 @@ flowchart TD
 | کلمه‌زنجیره | `uhm_chain_dictionary`, `uhm_chain_dictionary_import`, `uhm_chain_rounds`, `uhm_chain_turns`, `uhm_chain_cleanup_messages` |
 | مسابقه‌ی سرعت | `uhm_race_matches`, `uhm_race_players`, `uhm_race_stages`, `uhm_race_messages`, `uhm_race_feedback` |
 | پاک‌سازی | `uhm_group_cleanup`, `uhm_idle_groups`, `uhm_idle_users`, `uhm_idle_messages`, `uhm_idle_manual_requests`, `uhm_idle_manual_items` |
-| دستیار هوشمند | `uhm_ai_settings`, `uhm_ai_keys` (کلید فقط در Vault), `uhm_ai_models`, `uhm_ai_usage`, `uhm_ai_last_ask`, `uhm_ai_cache`, `uhm_ai_waitlist`, `uhm_ai_sessions` |
+| دستیار هوشمند | `uhm_ai_settings`, `uhm_ai_keys` (کلید فقط در Vault), `uhm_ai_models`, `uhm_ai_usage`, `uhm_ai_last_ask`, `uhm_ai_cache`, `uhm_ai_waitlist`, `uhm_ai_sessions`; دانشنامه: `uhm_ai_kb_inbox` (۴۸ ساعت), `uhm_ai_kb_cards`, `uhm_ai_kb_feedback`, `uhm_ai_kb_unanswered` + باکت خصوصی `uhm-ai-kb` |
 
 ### داده‌های مرجع (`supabase/seed/`)
 
@@ -265,6 +267,7 @@ flowchart TD
 | `uhm-idle-manual-retention` | `35 4 * * *` | حذف درخواست‌های پاک‌سازی دستی (> ۷ روز) |
 | `uhm-ai-assistant-tick` | هر دقیقه | POST به `uhm-ai-assistant` فقط وقتی کسی در صف انتظار است و کلیدی آزاد شده (`uhm_ai_has_work()`) |
 | `uhm-ai-assistant-maintain` | `50 4 * * *` | نگهداری دستیار: حافظه‌ی جواب (> ۱۴ روز)، شمارنده‌ها، صف قدیمی |
+| `uhm-ai-kb-trim` | `17 * * * *` | پاک کردن پیام‌های خام دانشنامه (۴۸ ساعت بعد از بررسی / ۷ روز) |
 
 متن کامل: `supabase/snapshots/cron_jobs.sql` (Secretها در زمان اجرا از Vault خوانده می‌شوند).
 
@@ -307,6 +310,7 @@ flowchart TD
 | Wordle | `uhm_wordle_schema`, `uhm_wordle_engine`, `uhm_wordle_display_fix`, `uhm_wordle_words`, `uhm_wordle_front` |
 | کوییز موضوعی (۵ دسامبر ۲۰۲۶) | `uhm_quiz_topics_functions`, `uhm_quiz_topics_data`, `uhm_quiz_topics_grants` — [جزئیات](docs/QUIZ_BANK.md) |
 | دستیار هوشمند | `uhm_ai_assistant`, `uhm_ai_assistant_cron` — [جزئیات](docs/AI_ASSISTANT.md) |
+| دانشنامه‌ی گروه | `uhm_ai_knowledge`, `uhm_ai_knowledge_cron` — [جزئیات](docs/AI_KNOWLEDGE.md) |
 
 </details>
 
