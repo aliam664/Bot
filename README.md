@@ -28,7 +28,7 @@
 5. [دیتابیس](#-دیتابیس)
 6. [کرون‌جاب‌ها](#-کرونجابها-pg_cron)
 7. [Secretها](#-secretها-و-متغیرهای-محیطی)
-8. [Migrationها](#-migrationها-۷۰-مورد)
+8. [Migrationها](#-migrationها-۷۳-مورد)
 9. [روال کار با گیت‌هاب](#-روال-کار-از-این-به-بعد)
 10. [همگام‌سازی دوباره از Supabase](#-همگامسازی-دوباره-از-supabase)
 11. [توسعه‌ی محلی](#-توسعهی-محلی)
@@ -80,7 +80,7 @@
     │   ├── uhm-group-fun/{fun,duel}/
     │   └── ...                       ←   (۱۱ تابع، ~۹۳ فایل TypeScript)
     ├── live/functions/               ← 🔒 کپی دقیق کد Deploy‌شده (مرجع Parity؛ فقط Sync آن را عوض می‌کند)
-    ├── migrations/                   ← ۷۰ فایل SQL (متن دقیق از supabase_migrations)
+    ├── migrations/                   ← ۷۳ فایل SQL (متن دقیق از supabase_migrations)
     ├── seed/                         ← ۱۰ فایل داده‌ی مرجع (~۱۳ MB، عمدتاً دیکشنری‌ها)
     ├── snapshots/
     │   ├── schema.sql                ← dump کامل اسکیما‌ی public (فقط ساختار، بدون داده)
@@ -277,7 +277,7 @@ flowchart TD
 
 ---
 
-## 🧾 Migrationها (۷۰ مورد)
+## 🧾 Migrationها (۷۳ مورد)
 
 همه‌ی فایل‌ها متن **دقیق** ثبت‌شده در `supabase_migrations.schema_migrations` هستند، به‌جز ۸ Migration لانچر که فقط جانگهدار دارند.
 
@@ -297,9 +297,11 @@ flowchart TD
 | پاک‌سازی شخصی | `stage_personal_group_inactivity_cleanup` … `personal_cleanup_exact_preview_snapshot` (۶ فایل) |
 | درگیرسازی، دوئل، راهنما | `uhm_engagement_core_and_fun_v1`, `uhm_engagement_dooz_race_spark_v1`, `uhm_duel_rooms_and_pinned_guides_v1`, `uhm_duel_rpcs_and_guides_v1`, `uhm_auto_register_game_groups_guide_v1` |
 | Wordle | `uhm_wordle_schema`, `uhm_wordle_engine`, `uhm_wordle_display_fix`, `uhm_wordle_words`, `uhm_wordle_front` |
-| کوییز موضوعی (🆕 هنوز روی دیتابیس زنده اعمال نشده) | `uhm_quiz_topics_functions`, `uhm_quiz_topics_data` — [جزئیات](docs/QUIZ_BANK.md) |
+| کوییز موضوعی (۵ دسامبر ۲۰۲۶) | `uhm_quiz_topics_functions`, `uhm_quiz_topics_data`, `uhm_quiz_topics_grants` — [جزئیات](docs/QUIZ_BANK.md) |
 
 </details>
+
+> دو Migration ضدتقلب Wordle (`20261204233646_uhm_wordle_anticheat_core`، `20261204233801_uhm_wordle_anticheat_enforce`) فعلاً فقط روی دیتابیس زنده‌اند و در همگام‌سازی کامل بعدی به این پوشه اضافه می‌شوند.
 
 > بعضی Migrationها (مثل `load_lilak_persian_words`) داده را از منبع بیرونی می‌خوانند؛ برای بازسازی مطمئن از `supabase/seed/` استفاده کنید.
 

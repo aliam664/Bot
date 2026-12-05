@@ -161,7 +161,9 @@ supabase migration new uhm_quiz_tables       # فایل جدید در supabase/m
 - نام جدول‌ها و توابع با `uhm_` شروع شود (اسکریپت Sync فقط `uhm_*` را می‌بیند).
 - منطق حساس (شمارنده، قفل، امتیاز) را در تابع SQL بنویسید و از Edge Function با `rpc("…")` صدا بزنید.
 - داده‌ی مرجع (دیکشنری، سؤال‌ها) را می‌توانید در `supabase/seed/` بگذارید — **هرگز داده‌ی کاربران را**.
-- Deploy: ورک‌فلوی Deploy با `target = migrations`.
+- **دسترسی‌ها:** Supabase به هر تابع تازه در `public` خودکار اجازه‌ی اجرا برای `anon` و `authenticated` می‌دهد. اگر تابعی را می‌سازید یا با `DROP` + `CREATE` از نو می‌سازید، صریحاً بنویسید `REVOKE ALL ON FUNCTION … FROM PUBLIC, anon, authenticated;` و `GRANT … TO service_role;` (نمونه: `20261205115000_uhm_quiz_topics_grants.sql`). `CREATE OR REPLACE` دسترسی‌های قبلی را نگه می‌دارد.
+- قبل از اعمال روی دیتابیس زنده، Migration را روی Postgres واقعی تست کنید (نمونه: `tests/db/quiz_topics_db_test.ts` با PGlite؛ `deno task test-db`).
+- Deploy: ورک‌فلوی Deploy با `target = migrations`، یا اعمال دستی با تأیید صاحب پروژه (متن فایل عیناً در `supabase_migrations.schema_migrations` ثبت شود تا تاریخچه با مخزن یکی بماند).
 
 ## ۶) Secret یا تنظیم جدید
 

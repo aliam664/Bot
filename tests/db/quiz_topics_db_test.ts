@@ -12,7 +12,7 @@ const read = (p: string) => Deno.readTextFileSync(new URL(p, root));
 const schema = read("supabase/snapshots/schema.sql");
 const migrations = [...Deno.readDirSync(new URL("supabase/migrations/", root))]
   .map((e) => e.name)
-  .filter((n) => /_uhm_quiz_topics_(functions|data)\.sql$/.test(n))
+  .filter((n) => /_uhm_quiz_topics_(functions|data|grants)\.sql$/.test(n))
   .sort();
 
 const TABLES = [
@@ -33,7 +33,12 @@ function pick(re: RegExp, required = true): string[] {
 
 function minimalSchema(): string {
   const out: string[] = [
-    `DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
+    ...["anon", "authenticated", "service_role"].map((r) =>
+      `DO $$ BEGIN CREATE ROLE ${r}; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`
+    ),
+    // Supabase's default privileges: every new function in public is executable by
+    // anon/authenticated unless a migration revokes it (verbatim from the snapshot).
+    ...pick(/ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "[a-z_]+";/g),
     // Name decoration (badges etc.) is irrelevant here.
     `CREATE FUNCTION public.uhm_decorated_name(p_chat bigint, p_user bigint, p_name text) RETURNS text
        LANGUAGE sql AS $$ SELECT p_name $$;`,
@@ -62,6 +67,11 @@ function minimalSchema(): string {
   }
   for (const fn of ["uhm_fun_start", "uhm_fun_view"]) {
     out.push(...pick(new RegExp(`CREATE OR REPLACE FUNCTION "public"\\."${fn}"\\([\\s\\S]*?\\n\\$\\$;`, "g")));
+  }
+  // Live permissions of the two functions before the migration: owner + service_role only.
+  for (const sig of ["uhm_fun_start(bigint,bigint,text,boolean)", "uhm_fun_view(bigint)"]) {
+    out.push(`REVOKE ALL ON FUNCTION public.${sig} FROM PUBLIC, anon, authenticated;`);
+    out.push(`GRANT ALL ON FUNCTION public.${sig} TO service_role;`);
   }
   out.push(`INSERT INTO public.uhm_score_config (id, v2_since) VALUES (true, now() - interval '1 day');`);
   return out.join("\n\n");
@@ -93,8 +103,19 @@ async function itemOf(db: PGlite, roundId: number): Promise<number> {
   return (await db.query<any>(`SELECT item_id FROM public.uhm_fun_rounds WHERE id = $1`, [roundId])).rows[0].item_id;
 }
 
-Deno.test("quiz topics db: both migrations are present", () => {
-  assertEquals(migrations.length, 2, `found ${migrations.join(", ")}`);
+Deno.test("quiz topics db: all three migrations are present", () => {
+  assertEquals(migrations.length, 3, `found ${migrations.join(", ")}`);
+});
+
+Deno.test("quiz topics db: only service_role may call the functions (same as before)", async () => {
+  const { db } = await setup(true);
+  for (const fn of ["public.uhm_fun_start(bigint,bigint,text,boolean,text,text)", "public.uhm_fun_view(bigint)"]) {
+    for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
+      const r = (await db.query<any>(`SELECT has_function_privilege($1, $2, 'EXECUTE') AS ok`, [role, fn])).rows[0];
+      assertEquals(r.ok, allowed, `${role} on ${fn}`);
+    }
+  }
+  await db.close();
 });
 
 Deno.test("quiz topics db: data migration loads 736 categorized questions next to the old 220", async () => {

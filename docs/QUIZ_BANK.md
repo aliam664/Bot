@@ -24,7 +24,8 @@
 
 - سوال تکراری نمی‌آید تا وقتی سوال‌های همان موضوع و سطح در آن گروه تمام شود؛ بعد فقط همان زیرمجموعه از نو شروع می‌شود (۲۵ سوال آخر همچنان کنار می‌مانند).
 - دور خودکار (کرون) و دوئل کوییز مثل قبل از کل بانک انتخاب می‌کنند.
-- اگر Migration دیتابیس هنوز اعمال نشده باشد، ربات بی‌صدا یک کوییز تصادفی می‌دهد (چیزی خراب نمی‌شود).
+- اگر Migration دیتابیس هنوز اعمال نشده باشد (مثلاً روی یک کپی تازه)، ربات بی‌صدا یک کوییز تصادفی می‌دهد (چیزی خراب نمی‌شود).
+- وضعیت: هر سه Migration در ۵ دسامبر ۲۰۲۶ روی دیتابیس زنده اعمال و در تاریخچه‌ی `supabase_migrations` با همان نسخه و متن ثبت شده‌اند.
 
 ## 🗂 ساختار فایل‌ها
 
@@ -34,6 +35,7 @@ scripts/build_quiz_bank.py         ← تبدیل JSON به SQL (با اعتبا
 supabase/seed/uhm_quiz_topics.sql  ← خروجی ساخته‌شده (دستی ویرایش نکنید)
 supabase/migrations/20261205101400_uhm_quiz_topics_functions.sql  ← فیلتر موضوع/سطح در uhm_fun_start و uhm_fun_view
 supabase/migrations/20261205101500_uhm_quiz_topics_data.sql       ← داده‌ی ۷۳۶ سوال (Upsert)
+supabase/migrations/20261205115000_uhm_quiz_topics_grants.sql     ← فقط service_role اجازه‌ی اجرا دارد
 supabase/functions/uhm-group-fun/fun/quiz_topics.ts               ← منوها و نام‌های فارسی موضوع/سطح
 ```
 
