@@ -92,6 +92,7 @@ supabase/functions/
 ├── uhm-wordle/                  ورودی وبهوک
 │   ├── index.ts  router.ts  forward.ts  config.ts  clients.ts
 │   ├── commands.ts  callbacks.ts  guess.ts  game.ts  private_word.ts
+│   ├── anticheat.ts             ضدتقلب: ردّ کپی در حدس، محرومیت، اخطار، دستورات ادمین، اعتراض
 │   ├── render.ts  text.ts  parse.ts  guide.ts  jobs.ts
 ├── uhm-group-fun/
 │   ├── index.ts  router.ts  setup.ts  config.ts  clients.ts  commands.ts  guide.ts

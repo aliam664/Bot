@@ -1,5 +1,6 @@
 // pg_cron tick (timeouts, ladder stages, guide upgrades) and webhook setup actions.
 import { WEBHOOK_SECRET } from "../_shared/env.ts";
+import { acDailyReport, acPunish } from "./anticheat.ts";
 import { HTML, queueDelete, quiet, rpc, tg, where } from "./clients.ts";
 import { FUN_URL, SELF_URL } from "./config.ts";
 import { editBoard, finish, newRound } from "./game.ts";
@@ -8,7 +9,7 @@ import { renderLadderSummary } from "./render.ts";
 
 export async function tick() {
   const w = await rpc("uhm_wd_tick_work");
-  const out = { due: 0, ladders: 0, guides: 0 };
+  const out = { due: 0, ladders: 0, guides: 0, audits: 0, reports: 0 };
   for (const it of w?.due || []) {
     out.due++;
     if (it.type === "finished") await quiet(finish(it.round), "tick finish");
@@ -29,6 +30,18 @@ export async function tick() {
   for (const g of w?.guides || []) {
     out.guides++;
     await quiet(upgradeGuide(Number(g.chat_id), Number(g.message_id), !!g.is_pinned), "guide upgrade");
+  }
+  // anti-cheat: audit finished rounds, then strike the candidates; daily shadow-mode reports
+  for (const rid of w?.audits || []) {
+    out.audits++;
+    const a = await quiet(rpc("uhm_wd_ac_audit", { p_round: rid }), "ac audit");
+    for (const c of a?.candidates || []) {
+      await quiet(acPunish(Number(a.chat_id), Number(a.thread_id || 0), c, Number(rid)), "ac punish");
+    }
+  }
+  for (const rep of w?.reports || []) {
+    out.reports++;
+    await quiet(acDailyReport(rep), "ac report");
   }
   return out;
 }

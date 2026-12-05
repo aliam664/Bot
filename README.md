@@ -93,7 +93,7 @@
 
 | تابع | ماژول‌ها |
 |---|---|
-| `uhm-wordle` | `router` `forward` `commands` `callbacks` `guess` `game` `private_word` `render` `text` `parse` `guide` `jobs` |
+| `uhm-wordle` | `router` `forward` `commands` `callbacks` `guess` `game` `anticheat` `private_word` `render` `text` `parse` `guide` `jobs` |
 | `uhm-group-fun` | `router` `setup` `commands` `guide` · `fun/{fun,render}` · `duel/{duel,parse,render}` |
 | `uhm-admin-dashboard` | `router` `access` `ui` `group_reports` `personal_cleanup` |
 | `uhm-wordchain-service` | `router` `legacy_chain` `medals` `fun_cards` `scheduler` · `race/{race,render}` |
@@ -160,7 +160,7 @@ flowchart TD
 
 | Slug | نام در داشبورد | نسخه | حجم | نقش | فراخوانی |
 |---|---|---|---|---|---|
-| `uhm-wordle` | UHM Group Wordle | v5 | 40 KB | **وبهوک جلویی**؛ Wordle گروهی ۳ تا ۹ حرفی، «کلمه‌ی من» در پیوی، راهنمای پین‌شده‌ی v2، تنظیم وبهوک/دستورات | Telegram + کرون ۵ ثانیه‌ای |
+| `uhm-wordle` | UHM Group Wordle | v6 | 64 KB | **وبهوک جلویی**؛ Wordle گروهی ۳ تا ۹ حرفی، «کلمه‌ی من» در پیوی، راهنمای پین‌شده‌ی v3، **ضدتقلب** (اخطار/محرومیت/اعتراض)، تنظیم وبهوک/دستورات | Telegram + کرون ۵ ثانیه‌ای |
 | `uhm-group-fun` | UHM Group Fun Games | v13 | 69 KB | بازی‌های گروهی (`/quiz` `/word` `/either` `/number`)، لیگ هفتگی، چالش روزانه، دوئل ۱به۱ با شرط امتیاز، راهنما | از `uhm-wordle` |
 | `uhm-admin-dashboard` | UHM Private Admin Reporting | v5 | 16 KB | ثبت فعالیت گروه‌ها و گزارش خصوصی ادمین؛ ارسال درخواست‌های کلمه‌زنجیره به سرویس مربوط | از `uhm-group-fun` |
 | `uhm-wordchain-service` | UHM Word Chain and Medals | v8 | 40 KB | کلمه‌زنجیره و مسابقه‌ی سرعت (`/chain`)، مدال‌ها، انتشار نتایج | از داشبورد + کرون |

@@ -1,6 +1,7 @@
 // /wordle (وردل) group command: start modes, stop, top, help.
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { playerName } from "../_shared/text.ts";
+import { acBanned, BANNED_TEXT } from "./anticheat.ts";
 import { isAdmin, queueDelete, rpc, say } from "./clients.ts";
 import { finish, start } from "./game.ts";
 import { HELP_TEXT } from "./guide.ts";
@@ -38,6 +39,10 @@ export async function wordleCommand(m: any, p: Parsed) {
     return;
   }
   if (p.act === "custom") {
+    if (await acBanned(chat, m.from.id)) {
+      await say(chat, thread, BANNED_TEXT, 20);
+      return;
+    }
     const r = await rpc("uhm_wd_custom_create", {
       p_chat: chat,
       p_thread: thread,

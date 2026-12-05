@@ -1,6 +1,7 @@
 // deno-lint-ignore-file no-explicit-any
 import type { Scenario } from "../support/world.ts";
 import {
+  ADMIN,
   bot,
   callback,
   GROUP,
@@ -61,7 +62,7 @@ const S = (name: string, request: Scenario["request"], extra: Partial<Scenario> 
   ...extra,
 });
 
-export const scenarios: Scenario[] = [
+const base: Scenario[] = [
   S("GET is rejected", { method: "GET" }),
   S("missing webhook secret", { body: groupMsg("سلام") }),
   S("bad json", { headers: hook, body: "{not json" }),
@@ -328,3 +329,343 @@ export const scenarios: Scenario[] = [
     tgUpdate({ update_id: 3, message: { message_id: 3, chat: { ...groupChat, id: 5 }, from: user(), text: "وردل" } }),
   ),
 ];
+
+// ───────────────────────────── anti-cheat (live v6) ─────────────────────────────
+// v6 sends every guess through uhm_wd_ac_guess (falls back to uhm_wd_guess on error), so
+// the guess scenarios above answer both RPCs the same way.
+const withAcGuess = (s: Scenario): Scenario =>
+  s.db && "rpc:uhm_wd_guess" in s.db && !("rpc:uhm_wd_ac_guess" in s.db)
+    ? { ...s, db: { ...s.db, "rpc:uhm_wd_ac_guess": s.db["rpc:uhm_wd_guess"] } }
+    : s;
+
+const CHEAT = 777;
+const cheater = user(CHEAT, { first_name: "Mamad", last_name: "<Cheat>", username: "mamad_77" });
+const admins = [
+  { status: "creator", user: { id: ADMIN, is_bot: false } },
+  { status: "administrator", user: { id: 222, is_bot: false } },
+  { status: "administrator", user: { id: 8000000001, is_bot: true } },
+];
+/** getChatMember: ADMIN (111) and 222 are admins, everyone else a member. */
+const memberStatus = (b: any) => ({ status: [ADMIN, 222].includes(Number(b?.user_id)) ? "administrator" : "member" });
+const adminTg = { getChatMember: memberStatus, getChatAdministrators: admins };
+const fromAdmin = { from: user(ADMIN, { first_name: "Boss" }) };
+const evidence = {
+  user: { e_ai: 13.37, e_know: 4, ai_rounds: 3, know_rounds: 1 },
+  top: [
+    { w: "سلامت", len: 5, n: 120, hard: true, cons: true, lat: 4.4, solved: true, flags: { fmt: 1, inv: 1, x: 1 } },
+    { w: "<کتاب>", len: 5, n: null, hard: true, cons: false, lat: null, solved: false, flags: null },
+    { w: "پرنده", len: 5, hard: false },
+  ],
+};
+const ok = { status: "ok", round: round(), reaction: "🔥" };
+
+const acScenarios: Scenario[] = [
+  // ── guess capture (copy/paste traces) ──
+  S("ac guess: bold + quotes", tgUpdate(groupMsg("«سلامت»", { entities: [{ type: "bold", offset: 0, length: 7 }] })), {
+    db: { "rpc:uhm_wd_ac_guess": ok },
+  }),
+  S("ac guess: list, markdown, invisible", tgUpdate(groupMsg("1. **سلامت**\u200f")), {
+    db: { "rpc:uhm_wd_ac_guess": ok },
+  }),
+  S("ac guess: bullet + nested quotes", tgUpdate(groupMsg('- "«کتابی»"')), { db: { "rpc:uhm_wd_ac_guess": ok } }),
+  S("ac guess: persian list number", tgUpdate(groupMsg("۳) کتابی")), { db: { "rpc:uhm_wd_ac_guess": ok } }),
+  S("ac guess: diacritics", tgUpdate(groupMsg("سَلامت")), { db: { "rpc:uhm_wd_ac_guess": ok } }),
+  S(
+    "ac guess: code entity ignored link",
+    tgUpdate(groupMsg("کتابی", { entities: [{ type: "url", offset: 0, length: 5 }] })),
+    {
+      db: { "rpc:uhm_wd_ac_guess": ok },
+    },
+  ),
+  S("ac guess: multi-line is not a guess", tgUpdate(groupMsg("سلامت\nکتابی")), { db: { "rpc:uhm_wd_ac_guess": ok } }),
+  S("ac guess: too long is not a guess", tgUpdate(groupMsg("س".repeat(41))), { db: { "rpc:uhm_wd_ac_guess": ok } }),
+  S("ac guess: only invisible chars", tgUpdate(groupMsg("\u200b\u200b")), { db: { "rpc:uhm_wd_ac_guess": ok } }),
+  S("ac guess: banned with notice", tgUpdate(groupMsg("سلامت", { from: cheater })), {
+    db: { "rpc:uhm_wd_ac_guess": { status: "banned", round_id: 77, notice: true } },
+  }),
+  S("ac guess: banned silent", tgUpdate(groupMsg("سلامت", { from: cheater })), {
+    db: { "rpc:uhm_wd_ac_guess": { status: "banned", round_id: 77, notice: false } },
+  }),
+  S("ac guess: wrapper fails -> plain guess", tgUpdate(groupMsg("سلامت")), {
+    db: { "rpc:uhm_wd_ac_guess": { __status: 404, __text: "no function" }, "rpc:uhm_wd_guess": ok },
+  }),
+
+  // ── bans block starting games ──
+  S("ac banned: start", tgUpdate(groupMsg("وردل", { from: cheater })), {
+    db: { "rpc:uhm_wd_ac_check": { banned: true, strikes: 3 } },
+  }),
+  S("ac banned: check fails -> start", tgUpdate(groupMsg("وردل")), {
+    db: { "rpc:uhm_wd_ac_check": { __status: 500, __text: "x" }, "rpc:uhm_wd_start": { round: round() } },
+  }),
+  S("ac banned: custom word", tgUpdate(groupMsg("کلمه‌ی من", { from: cheater })), {
+    db: { "rpc:uhm_wd_ac_check": { banned: true, strikes: 3 } },
+  }),
+  S("ac banned: callback wd:new", tgUpdate(callback("wd:new", { from: cheater })), {
+    db: { "rpc:uhm_wd_ac_check": { banned: true } },
+  }),
+  S("ac not banned: callback wd:ladder", tgUpdate(callback("wd:ladder")), {
+    db: { "rpc:uhm_wd_ac_check": { banned: false }, "rpc:uhm_wd_ladder_start": { round: round({ mode: "ladder" }) } },
+  }),
+
+  // ── words sent through inline bots ──
+  ...([
+    ["active", { ok: true, strike_no: 1, voided: 6 }],
+    ["second", { ok: true, strike_no: 2, voided: 0 }],
+    ["ban", { ok: true, strike_no: 3, banned: true, voided: 4 }],
+    ["shadow", { ok: true, shadow: true }],
+    ["not ok", { ok: false }],
+  ] as const).map(([n, strike]) =>
+    S(
+      `ac via_bot: ${n}`,
+      tgUpdate(groupMsg("سلامت\u200e", { from: cheater, via_bot: { id: 5, username: "wordbot" } })),
+      {
+        db: {
+          "rpc:uhm_wd_ac_viabot": { hit: true, round_id: 77 },
+          "rpc:uhm_wd_ac_strike": strike,
+          "rpc:uhm_wd_ac_evidence": evidence,
+        },
+        tg: adminTg,
+      },
+    )
+  ),
+  S("ac via_bot: no hit", tgUpdate(groupMsg("سلامت", { via_bot: { id: 5, username: "wordbot" } })), {
+    db: { "rpc:uhm_wd_ac_viabot": { hit: false } },
+  }),
+  S("ac via_bot: admin exempt", tgUpdate(groupMsg("سلامت", { ...fromAdmin, via_bot: { id: 5 } })), {
+    db: { "rpc:uhm_wd_ac_viabot": { hit: true, round_id: 77 } },
+    tg: adminTg,
+  }),
+  S("ac via_bot: not a word", tgUpdate(groupMsg("hello", { via_bot: { id: 5 } }))),
+  S("ac via_bot: private chat forwarded", tgUpdate(privateMsg(501, "سلامت", { via_bot: { id: 5 } }))),
+  S("ac via_bot: admins list fails", tgUpdate(groupMsg("سلامت", { from: cheater, via_bot: { id: 5 } })), {
+    db: { "rpc:uhm_wd_ac_viabot": { hit: true, round_id: 77 }, "rpc:uhm_wd_ac_strike": { ok: true, strike_no: 1 } },
+    tg: { getChatAdministrators: { __status: 400, __body: { ok: false } } },
+    now: "2026-12-05T10:20:03.000Z", // past the 5-minute admin cache of the earlier scenarios
+  }),
+
+  // ── group commands ──
+  S("ac cmd: my strikes (none)", tgUpdate(groupMsg("اخطارهای وردل")), {
+    db: { "rpc:uhm_wd_ac_check": { strikes: 0 } },
+  }),
+  S("ac cmd: my strikes (two)", tgUpdate(groupMsg("اخطار ها وردل")), { db: { "rpc:uhm_wd_ac_check": { strikes: 2 } } }),
+  S("ac cmd: my strikes (banned)", tgUpdate(groupMsg("اخطارهای وردل")), {
+    db: { "rpc:uhm_wd_ac_check": { banned: true, strikes: 3 } },
+  }),
+  S("ac cmd: member cannot lift", tgUpdate(groupMsg("رفع محرومیت وردل @mamad_77"))),
+  S("ac cmd: status by admin", tgUpdate(groupMsg("ضدتقلب وردل", fromAdmin)), {
+    tg: adminTg,
+    db: {
+      "rpc:uhm_wd_ac_status": {
+        mode: "shadow",
+        days_left: 9,
+        audited_rounds: 42,
+        threshold: 12,
+        banned: [{ name: "Mamad <Cheat>" }],
+        warned: [{ name: "Reza", strikes: 1 }, { name: "Sara", strikes: 2 }],
+        top: [{ name: "Reza", ai: 7.25, ai_rounds: 2, know: 1, know_rounds: 1 }],
+        shadow_14d: [{ name: "Neda" }],
+      },
+    },
+  }),
+  S("ac cmd: status empty (active)", tgUpdate(groupMsg("ضد تقلب", fromAdmin)), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_status": { mode: "active" } },
+  }),
+  ...[["خاموش", "off"], ["روشن", "on"], ["آزمایشی", "shadow"], ["چیز", "?"]].map(([w, n]) =>
+    S(`ac cmd: mode ${n}`, tgUpdate(groupMsg(`ضدتقلب وردل ${w}`, fromAdmin)), {
+      tg: adminTg,
+      db: { "rpc:uhm_wd_ac_status": { mode: n === "off" ? "off" : "active" } },
+    })
+  ),
+  S("ac cmd: record (no target) = status", tgUpdate(groupMsg("اخطارهای وردل", fromAdmin)), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_status": { mode: "off" } },
+  }),
+  S(
+    "ac cmd: record by reply",
+    tgUpdate(groupMsg("اخطارهای وردل", { ...fromAdmin, reply_to_message: { message_id: 1, from: cheater } })),
+    {
+      tg: adminTg,
+      now: "2026-12-05T10:00:03.000Z",
+      db: {
+        "rpc:uhm_wd_ac_record": {
+          strikes: 2,
+          banned: false,
+          guesses_30d: 87,
+          evidence,
+          history: [
+            { kind: "shadow", at: "2026-11-20T08:00:00Z" },
+            { kind: "strike", no: 1, at: "2026-12-01T08:00:00Z", revoked: true },
+            { kind: "strike", no: 2, at: "2026-12-03T08:00:00Z", cleared: true },
+            { kind: "strike", no: 2, at: "2026-12-04T21:00:00Z" },
+          ],
+        },
+      },
+    },
+  ),
+  S(
+    "ac cmd: record banned by text mention",
+    tgUpdate(groupMsg("اخطارهای وردل Mamad", {
+      ...fromAdmin,
+      entities: [{ type: "text_mention", offset: 15, length: 5, user: cheater }],
+    })),
+    { tg: adminTg, db: { "rpc:uhm_wd_ac_record": { banned: true, strikes: 3 } } },
+  ),
+  S("ac cmd: lift by @username", tgUpdate(groupMsg("رفع محرومیت وردل @mamad_77", fromAdmin)), {
+    tg: adminTg,
+    db: {
+      "rpc:uhm_wd_ac_find_user": { user_id: CHEAT, name: "Mamad" },
+      "rpc:uhm_wd_ac_lift": { ok: true, was_banned: true },
+    },
+  }),
+  S("ac cmd: lift strikes only by bare username", tgUpdate(groupMsg("unban وردل mamad_77", fromAdmin)), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_find_user": { user_id: CHEAT }, "rpc:uhm_wd_ac_lift": { ok: true, was_banned: false } },
+  }),
+  S("ac cmd: lift nothing to lift", tgUpdate(groupMsg("آزادی وردل ۷۷۷۷۷", fromAdmin)), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_lift": { ok: false } },
+  }),
+  S("ac cmd: lift unknown username", tgUpdate(groupMsg("رفع ممنوعیت وردل @nobody", fromAdmin)), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_find_user": null },
+  }),
+  S("ac cmd: forgive by id with points back", tgUpdate(groupMsg("بخشش اخطار 123456", fromAdmin)), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_forgive": { ok: true, restored: 6, strikes: 1, was_banned: true } },
+  }),
+  S(
+    "ac cmd: forgive by reply, nothing to forgive",
+    tgUpdate(groupMsg("بخشش اخطار وردل", { ...fromAdmin, reply_to_message: { message_id: 1, from: cheater } })),
+    {
+      tg: adminTg,
+      db: { "rpc:uhm_wd_ac_forgive": { ok: false } },
+    },
+  ),
+  S(
+    "ac cmd: forgive, reply to bot = no target",
+    tgUpdate(groupMsg("بخشش اخطار", { ...fromAdmin, reply_to_message: { message_id: 1, from: bot } })),
+    {
+      tg: adminTg,
+    },
+  ),
+  S("ac cmd: anonymous admin", tgUpdate(groupMsg("ضدتقلب", { sender_chat: { id: GROUP } })), {
+    db: { "rpc:uhm_wd_ac_status": {} },
+  }),
+
+  // ── admin buttons ──
+  S(
+    "ac button: forgive",
+    tgUpdate(callback(`wd:ac:u:${GROUP}:${CHEAT}:2`, { ...fromAdmin, chat: privateChat(ADMIN) })),
+    {
+      tg: adminTg,
+      db: {
+        "rpc:uhm_wd_ac_check": { strikes: 2 },
+        "rpc:uhm_wd_ac_forgive": { ok: true, name: "Mamad <Cheat>", strikes: 1, restored: 4 },
+      },
+    },
+  ),
+  S(
+    "ac button: forgive already changed",
+    tgUpdate(callback(`wd:ac:u:${GROUP}:${CHEAT}:1`, { ...fromAdmin, chat: privateChat(ADMIN) })),
+    {
+      tg: adminTg,
+      db: { "rpc:uhm_wd_ac_check": { strikes: 2 } },
+    },
+  ),
+  S(
+    "ac button: forgive nothing",
+    tgUpdate(callback(`wd:ac:u:${GROUP}:${CHEAT}:2`, { ...fromAdmin, chat: privateChat(ADMIN) })),
+    {
+      tg: adminTg,
+      db: { "rpc:uhm_wd_ac_check": { strikes: 2 }, "rpc:uhm_wd_ac_forgive": { ok: false } },
+    },
+  ),
+  S("ac button: lift", tgUpdate(callback(`wd:ac:l:${GROUP}:${CHEAT}`, { ...fromAdmin, chat: privateChat(ADMIN) })), {
+    tg: adminTg,
+    db: { "rpc:uhm_wd_ac_lift": { ok: true, name: "Mamad" } },
+  }),
+  S(
+    "ac button: lift nothing",
+    tgUpdate(callback(`wd:ac:l:${GROUP}:${CHEAT}`, { ...fromAdmin, chat: privateChat(ADMIN) })),
+    {
+      tg: adminTg,
+      db: { "rpc:uhm_wd_ac_lift": { ok: false } },
+    },
+  ),
+  S("ac button: not an admin", tgUpdate(callback(`wd:ac:l:${GROUP}:${CHEAT}`, { chat: privateChat(501) }))),
+  S("ac button: malformed", tgUpdate(callback("wd:ac:x:1:2"))),
+
+  // ── private appeals ──
+  S("ac appeal: nothing to appeal", tgUpdate(privateMsg(CHEAT, "اعتراض")), {
+    db: { "rpc:uhm_wd_ac_appeal_targets": [] },
+  }),
+  S("ac appeal: already sent today", tgUpdate(privateMsg(CHEAT, "اعتراض")), {
+    db: { "rpc:uhm_wd_ac_appeal_targets": [{ chat_id: GROUP, banned: true }], "rpc:uhm_wd_flag_once": false },
+  }),
+  S("ac appeal: sent with reason", tgUpdate(privateMsg(CHEAT, "اعتراض من <تقلب> نکردم، خودم بلد بودم")), {
+    tg: adminTg,
+    db: {
+      "rpc:uhm_wd_ac_appeal_targets": [{ chat_id: GROUP, banned: true }, {
+        chat_id: -100777,
+        banned: false,
+        strikes: 2,
+      }],
+      "rpc:uhm_wd_flag_once": true,
+      "rpc:uhm_wd_ac_evidence": evidence,
+    },
+  }),
+  S("ac appeal: not the word", tgUpdate(privateMsg(CHEAT, "اعتراضی ندارم")), {
+    db: { "rpc:uhm_wd_custom_submit": { status: "none" } },
+  }),
+  S("ac appeal: too long -> normal private text", tgUpdate(privateMsg(CHEAT, "اعتراض " + "ب".repeat(600)))),
+  S("ac appeal: targets rpc fails", tgUpdate(privateMsg(CHEAT, "  اعتراض")), {
+    db: { "rpc:uhm_wd_ac_appeal_targets": { __status: 500, __text: "x" } },
+  }),
+
+  // ── cron: audits + daily shadow report ──
+  S("ac tick: audits and reports", { headers: job, body: {} }, {
+    tg: adminTg,
+    db: {
+      "rpc:uhm_wd_tick_work": {
+        audits: [91, 92],
+        reports: [
+          {
+            chat_id: GROUP,
+            threshold: 12,
+            days_left: 5,
+            rounds_since: 14,
+            shadow_since: [{ name: "Mamad", channel: "ai" }, { name: "X", channel: "zzz" }],
+            top: [
+              { name: "Reza", ai: 8, ai_rounds: 2, know: 0, know_rounds: 0 },
+              { name: "Low", ai: 1, ai_rounds: 1, know: 2, know_rounds: 1 },
+            ],
+          },
+          { chat_id: GROUP, top: [{ name: "Low", ai: 1 }] },
+        ],
+      },
+      "rpc:uhm_wd_ac_audit": (b: any) =>
+        b.p_round === 91
+          ? {
+            chat_id: GROUP,
+            thread_id: 0,
+            candidates: [
+              { user_id: ADMIN, name: "Boss", channel: "ai" },
+              { user_id: CHEAT, name: "Mamad", channel: "ai", user: evidence.user },
+              { user_id: 778, name: "Sara", channel: "know" },
+              { user_id: 779, name: "Neda", channel: "ai" },
+            ],
+          }
+          : { chat_id: GROUP, thread_id: 12, candidates: [] },
+      "rpc:uhm_wd_ac_strike": (b: any) =>
+        b.p_user === CHEAT
+          ? { ok: true, strike_no: 1, voided: 6 }
+          : b.p_user === 778
+          ? { ok: true, strike_no: 3, banned: true }
+          : { ok: true, shadow: true },
+      "rpc:uhm_wd_ac_evidence": evidence,
+    },
+  }),
+];
+
+export const scenarios: Scenario[] = [...base.map(withAcGuess), ...acScenarios];

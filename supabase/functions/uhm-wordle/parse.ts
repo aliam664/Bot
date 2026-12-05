@@ -1,6 +1,10 @@
 // Parsing of /wordle arguments and group commands.
 import { norm } from "./text.ts";
 
+// guesses: any single Persian word of 3–9 letters during an open round
+export const WORD_RE =
+  /^[\u0621-\u063a\u0641-\u064a\u064b-\u065f\u0670\u067e\u0686\u0698\u06a9\u06af\u06cc\u06c0\u0629\u200c\u200d]{3,30}$/u;
+
 export type Parsed = { act: "start" | "stop" | "top" | "help" | "custom"; mode?: string; len?: number | null };
 export function parseWordle(argRaw: string, slash: boolean): Parsed | null {
   const a = norm(argRaw);

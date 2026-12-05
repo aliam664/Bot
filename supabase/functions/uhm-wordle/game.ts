@@ -1,5 +1,6 @@
 // Round lifecycle: start, post / move / edit the board, finish.
 import { playerName } from "../_shared/text.ts";
+import { acBanned, BANNED_TEXT } from "./anticheat.ts";
 import { HTML, queueDelete, quiet, rpc, say, tg, where } from "./clients.ts";
 import { renderBoard, renderResult } from "./render.ts";
 import { Z } from "./text.ts";
@@ -67,6 +68,10 @@ export const START_ERR: Record<string, string> = {
   invalid: Z`طول کلمه باید بین ۳ تا ۹ باشه؛ مثلاً «وردل ۶».`,
 };
 export async function start(chat: number, thread: number, from: any, mode: string, len: number | null) {
+  if (await acBanned(chat, from.id)) {
+    await say(chat, thread, BANNED_TEXT, 20);
+    return "banned";
+  }
   const p = { p_chat: chat, p_thread: thread, p_user: from.id, p_name: playerName(from) };
   const res = mode === "ladder"
     ? await rpc("uhm_wd_ladder_start", p)
