@@ -29,7 +29,7 @@ GitHub ────────────────────────�
 | ۱. انتخاب تابع‌ها | فقط تابع‌هایی که فایلشان عوض شده. اگر `_shared/` تغییر کند، همه‌ی تابع‌ها |
 | ۲. `deno task ci` | fmt، lint، type، همه‌ی تست‌ها و Parity. اگر یکی رد شود، هیچ چیزی Deploy نمی‌شود |
 | ۳. محافظ | اگر نسخه‌ی تابع روی Supabase با نسخه‌ی ثبت‌شده در `supabase/functions.json` یکی نباشد، یعنی کسی آن را روی Supabase عوض کرده و گیت‌هاب هنوز آن را ندارد. **Deploy متوقف می‌شود تا آن تغییر از بین نرود** |
-| ۴. Deploy | `supabase functions deploy <slug> --no-verify-jwt --use-api` |
+| ۴. Deploy | `supabase functions deploy <slug> --no-verify-jwt --use-api --yes` با Supabase CLI نسخه‌ی ثابت `3.5.0` (نسخه‌ی ۳ بدون `--yes` در Actions هیچ کاری نمی‌کند). اگر Deploy یک تابع رد شود، ۲۵ خط آخر خطای CLI به‌صورت Annotation روی صفحه‌ی همان اجرا نمایش داده می‌شود |
 | ۵. ثبت | کد Deploy‌شده دوباره دانلود می‌شود و `supabase/live/functions/` و `functions.json` به‌روز و کامیت می‌شوند |
 
 - حذف پوشه‌ی یک تابع در گیت‌هاب، آن را از Supabase حذف **نمی‌کند** (فقط هشدار می‌دهد).
