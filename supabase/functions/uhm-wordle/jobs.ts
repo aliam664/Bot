@@ -1,0 +1,54 @@
+// pg_cron tick (timeouts, ladder stages, guide upgrades) and webhook setup actions.
+import { WEBHOOK_SECRET } from "../_shared/env.ts";
+import { HTML, queueDelete, quiet, rpc, tg, where } from "./clients.ts";
+import { FUN_URL, SELF_URL } from "./config.ts";
+import { editBoard, finish, newRound } from "./game.ts";
+import { upgradeGuide } from "./guide.ts";
+import { renderLadderSummary } from "./render.ts";
+
+export async function tick() {
+  const w = await rpc("uhm_wd_tick_work");
+  const out = { due: 0, ladders: 0, guides: 0 };
+  for (const it of w?.due || []) {
+    out.due++;
+    if (it.type === "finished") await quiet(finish(it.round), "tick finish");
+    else if (it.type === "render") await quiet(editBoard(it.round, false), "tick render");
+  }
+  for (const sid of w?.ladders || []) {
+    out.ladders++;
+    const x = await quiet(rpc("uhm_wd_ladder_next", { p_series: sid }), "ladder next");
+    if (x?.type === "next" && x.round) await newRound(x.round, true);
+    else if (x?.type === "summary") {
+      const s = await quiet(
+        tg("sendMessage", { ...where(x.chat_id, x.thread_id), text: renderLadderSummary(x), ...HTML }),
+        "ladder summary",
+      );
+      if (s?.message_id) await queueDelete(x.chat_id, [s.message_id], 900, "bot");
+    }
+  }
+  for (const g of w?.guides || []) {
+    out.guides++;
+    await quiet(upgradeGuide(Number(g.chat_id), Number(g.message_id), !!g.is_pinned), "guide upgrade");
+  }
+  return out;
+}
+export async function setup(action: string) {
+  if (action === "hook" || action === "unhook") {
+    const url = action === "hook" ? SELF_URL : FUN_URL;
+    const r = await tg("setWebhook", {
+      url,
+      secret_token: WEBHOOK_SECRET,
+      allowed_updates: ["message", "callback_query"],
+      max_connections: 40,
+    });
+    return { ok: r, url };
+  }
+  const info = await tg("getWebhookInfo", {});
+  return {
+    url: info?.url,
+    pending: info?.pending_update_count,
+    last_error: info?.last_error_message,
+    last_error_date: info?.last_error_date,
+    allowed: info?.allowed_updates,
+  };
+}

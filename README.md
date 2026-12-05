@@ -21,6 +21,7 @@
 ## فهرست
 
 1. [ساختار مخزن](#-ساختار-مخزن)
+   - [ساختار کد، تست‌ها و افزودن قابلیت](#-ساختار-کد-تستها-و-افزودن-قابلیت)
 2. [معماری و مسیر آپدیت‌ها](#-معماری-و-مسیر-آپدیتها)
 3. [Edge Functionها](#-edge-functionها-۱۱-سرویس)
 4. [دستورات و قابلیت‌های ربات](#-دستورات-و-قابلیتهای-ربات)
@@ -41,23 +42,38 @@
 
 ```text
 .
-├── README.md
+├── README.md  CONTRIBUTING.md
+├── deno.json                         ← دستورهای deno task (test، parity، check، ci، new-function…) و تنظیمات fmt/lint
 ├── .env.example                      ← نام Secretهای ربات (بدون مقدار)
+├── docs/
+│   ├── ARCHITECTURE.md               ← نقشه‌ی کامل کد، مسیر آپدیت‌ها، کتابخانه‌ی مشترک
+│   └── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
 ├── scripts/
+│   ├── new_function.ts               ← ساخت تابع جدید با ساختار استاندارد + تست (deno task new-function)
 │   ├── sync_from_supabase.py         ← کپی دقیق Supabase → مخزن (فقط بخش ربات)
 │   └── supabase_device_login.py      ← ورود یک‌باره و امن به Supabase از داخل GitHub Actions
+├── tests/
+│   ├── parity_test.ts                ← مقایسه‌ی رفتار کد مرتب‌شده با کد زنده (۵۵۷ مرحله)
+│   ├── parity-pending.json           ← تابع‌هایی که عمداً تغییر کرده‌اند و هنوز Deploy نشده‌اند
+│   ├── scenarios/                    ← سناریوهای تست هر تابع (آپدیت تلگرام + پاسخ جعلی دیتابیس/تلگرام)
+│   ├── unit/                         ← تست واحد کتابخانه‌ی مشترک
+│   ├── functions/                    ← تست رفتاری تابع‌ها/قابلیت‌های جدید
+│   └── support/                      ← دنیای جعلی آفلاین (world.ts)، harness.ts، سازنده‌ی آپدیت‌ها
 ├── .github/
 │   ├── supabase-sync-request         ← با تغییر این فایل، همگام‌سازی اجرا می‌شود
 │   └── workflows/
+│       ├── ci.yml                    ← بررسی خودکار هر Push و PR (fmt، lint، type، تست‌ها)
 │       ├── supabase-sync.yml         ← Supabase → GitHub
-│       └── supabase-deploy.yml       ← GitHub → Supabase (دستی و محافظت‌شده)
+│       └── supabase-deploy.yml       ← GitHub → Supabase (دستی، محافظت‌شده، بعد از CI)
 └── supabase/
-    ├── config.toml                   ← تنظیمات CLI (project_id و verify_jwt=false برای ۱۱ تابع)
-    ├── functions.json                ← نسخه و مشخصات هر تابع
-    ├── functions/                    ← سورس دقیق ۱۱ Edge Function (~۲۳۳ KB)
-    │   ├── uhm-wordle/index.ts
-    │   ├── uhm-group-fun/index.ts
-    │   └── ...
+    ├── config.toml                   ← تنظیمات CLI (project_id و verify_jwt=false برای هر تابع)
+    ├── functions.json                ← نسخه و مشخصات هر تابع روی Supabase
+    ├── functions/                    ← ✏️ سورس اصلی و مرتب‌شده (اینجا را تغییر دهید؛ Deploy از اینجاست)
+    │   ├── _shared/                  ←   کتابخانه‌ی مشترک: env، http، supabase، telegram، text، time، keyboard…
+    │   ├── uhm-wordle/               ←   هر تابع = چند ماژول کوچک: index → router → handlers → render/parse
+    │   ├── uhm-group-fun/{fun,duel}/
+    │   └── ...                       ←   (۱۱ تابع، ~۹۳ فایل TypeScript)
+    ├── live/functions/               ← 🔒 کپی دقیق کد Deploy‌شده (مرجع Parity؛ فقط Sync آن را عوض می‌کند)
     ├── migrations/                   ← ۷۰ فایل SQL (متن دقیق از supabase_migrations)
     ├── seed/                         ← ۱۰ فایل داده‌ی مرجع (~۱۳ MB، عمدتاً دیکشنری‌ها)
     ├── snapshots/
@@ -66,6 +82,32 @@
     │   └── project.json              ← فهرست جدول‌ها، ۱۶۴ تابع SQL، اکستنشن‌ها، نام Secretها
     └── SNAPSHOT.md                   ← خلاصه‌ی آخرین همگام‌سازی
 ```
+
+---
+
+## 🧱 ساختار کد، تست‌ها و افزودن قابلیت
+
+کد ۱۱ تابع از فایل‌های بزرگ و مینیفای‌شده به **ماژول‌های کوچک و نام‌گذاری‌شده** تقسیم شده و همه‌ی تکرارها (کلاینت تلگرام و دیتابیس، ارقام فارسی، بررسی Secret، صف پاک‌سازی، ساعت تهران…) به `supabase/functions/_shared/` رفته است. **رفتار ربات ذره‌ای تغییر نکرده**: تست Parity برای هر تابع همان آپدیت‌ها را به نسخه‌ی زنده و نسخه‌ی مرتب‌شده می‌دهد و تک‌تک درخواست‌های تلگرام/دیتابیس، لاگ‌ها و پاسخ‌ها را مقایسه می‌کند (۱۱ تابع، ۵۵۷ مرحله، پوشش ~۹۷٪ خطوط).
+
+| تابع | ماژول‌ها |
+|---|---|
+| `uhm-wordle` | `router` `forward` `commands` `callbacks` `guess` `game` `private_word` `render` `text` `parse` `guide` `jobs` |
+| `uhm-group-fun` | `router` `setup` `commands` `guide` · `fun/{fun,render}` · `duel/{duel,parse,render}` |
+| `uhm-admin-dashboard` | `router` `access` `ui` `group_reports` `personal_cleanup` |
+| `uhm-wordchain-service` | `router` `legacy_chain` `medals` `fun_cards` `scheduler` · `race/{race,render}` |
+| `uhm-dooz-gateway` | `router` `callbacks` `game` `render` `standings` |
+| `uhm-analytics-gateway` | `router` `access` `admin_session` `callbacks` `overview` `user_profile` `format` |
+| `uhm-telegram-booking` | `messages` `callbacks` `booking_flow` `admin_panel` `membership` `jobs` `db` `messaging` `keyboards` `tehran_time` |
+| ۴ ورکر کرون | `index` (guard) + `worker` (منطق) |
+
+```bash
+deno task ci                                   # fmt + lint + type check + همه‌ی تست‌ها
+deno task parity                               # فقط مقایسه با نسخه‌ی زنده
+deno task new-function quiz                    # تابع وبهوک جدید + تست + ثبت در config.toml
+deno task new-function daily-report --kind job # تابع کرون جدید
+```
+
+📘 جزئیات: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · ➕ افزودن قابلیت: [`docs/ADDING_FEATURES.md`](docs/ADDING_FEATURES.md)
 
 ---
 
@@ -111,6 +153,8 @@ flowchart TD
 ---
 
 ## ⚡ Edge Functionها (۱۱ سرویس)
+
+> «حجم» = اندازه‌ی کد Deploy‌شده (`supabase/live/functions/`). سورس مرتب‌شده‌ی هر تابع در `supabase/functions/<slug>/` است؛ فهرست ماژول‌ها در [ساختار کد](#-ساختار-کد-تستها-و-افزودن-قابلیت).
 
 | Slug | نام در داشبورد | نسخه | حجم | نقش | فراخوانی |
 |---|---|---|---|---|---|
@@ -258,18 +302,20 @@ flowchart TD
 
 ```text
 1) شاخه‌ی جدید        git checkout -b feature/my-change
-2) تغییر              supabase/functions/<slug>/index.ts  یا  Migration جدید
-3) Pull Request به main و بررسی
-4) Merge
-5) Deploy             Actions → «Deploy to Supabase» → Run workflow
+2) تغییر              supabase/functions/<slug>/...  (یا deno task new-function)  یا  Migration جدید
+3) بررسی محلی         deno task ci
+4) Pull Request به main ← ورک‌فلوی CI خودکار همان بررسی‌ها را اجرا می‌کند
+5) Merge
+6) Deploy             Actions → «Deploy to Supabase» → Run workflow
                       target = functions | migrations | all ، function = <slug> یا all ، confirm = DEPLOY
-6) Sync (اختیاری)     برای اطمینان از یکی بودن گیت‌هاب و Supabase
+7) Sync               supabase/live/ با کد تازه هم‌خوان می‌شود؛ نام تابع را از tests/parity-pending.json بردارید
 ```
 
-- **تابع جدید:** `supabase/functions/<slug>/index.ts` + بخش `[functions.<slug>] verify_jwt = false` در `config.toml`.
+- **تابع جدید:** `deno task new-function <name>` (پوشه، تست و بخش `[functions.<slug>]` در `config.toml` را می‌سازد). راهنمای کامل: [`docs/ADDING_FEATURES.md`](docs/ADDING_FEATURES.md).
+- **فقط** `supabase/functions/` را ویرایش کنید؛ `supabase/live/functions/` کپی نسخه‌ی زنده است و Sync آن را بازنویسی می‌کند.
 - **Migration جدید:** همیشه فایل جدید (`supabase migration new <name>`)، نسخه بزرگ‌تر از `20261204214446`. فایل‌های قبلی (به‌خصوص جانگهدارهای لانچر) را ویرایش نکنید.
 - **کرون جدید:** داخل Migration با `cron.schedule(...)` و خواندن Secret از Vault.
-- ورک‌فلوی Deploy برای استقرار به `SUPABASE_ACCESS_TOKEN` در Secretهای گیت‌هاب نیاز دارد و اگر پوشه‌ی تابعی `index.ts` نداشته باشد اجرا نمی‌شود.
+- ورک‌فلوی Deploy برای استقرار به `SUPABASE_ACCESS_TOKEN` در Secretهای گیت‌هاب نیاز دارد، قبل از استقرار `deno task ci` را اجرا می‌کند و اگر پوشه‌ی تابعی `index.ts` نداشته باشد متوقف می‌شود.
 - اگر مستقیم از داشبورد Supabase یا ابزار دیگری چیزی را عوض کردید، **قبل از Deploy** یک Sync بزنید تا تغییرات رونویسی نشوند.
 
 ---
@@ -287,7 +333,15 @@ flowchart TD
 
 ## 💻 توسعه‌ی محلی
 
-پیش‌نیاز: [Supabase CLI](https://supabase.com/docs/guides/cli)، [Deno](https://deno.com)، Docker.
+**تست‌ها (بدون نیاز به Supabase، Docker یا اینترنت):**
+
+```bash
+deno task ci          # همه‌چیز
+deno task test        # فقط تست‌ها
+PARITY_ONLY=uhm-group-fun deno task parity
+```
+
+**اجرای واقعی** — پیش‌نیاز: [Supabase CLI](https://supabase.com/docs/guides/cli)، [Deno](https://deno.com)، Docker.
 
 ```bash
 supabase login
@@ -350,6 +404,8 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 | خطای «Public key is not valid» موقع ورود | لینک ناقص کپی شده؛ از داخل Issue #1 روی لینک کلیک کنید |
 | کد تأیید قبول نشد | فقط لینک **آخرین** کامنت را استفاده کنید و با حساب `mardmy89524@gmail.com` وارد باشید |
 | ربات جواب نمی‌دهد | `getWebhookInfo` و لاگ `uhm-wordle` در Supabase → Edge Functions → Logs |
+| CI قرمز شد: `deno fmt --check` | `deno task fmt` را اجرا و دوباره کامیت کنید |
+| CI قرمز شد: `parity: …` | رفتار یک تابع با نسخه‌ی زنده فرق کرده؛ اگر عمدی است نامش را در `tests/parity-pending.json` بگذارید ([راهنما](docs/ADDING_FEATURES.md#-بعد-از-merge-deploy-و-sync)) |
 | کرون‌ها کار نمی‌کنند | `select * from cron.job_run_details order by start_time desc limit 20;` و برابری `uhm_booking_job_secret` با `UHM_JOB_SECRET` |
 
 </div>

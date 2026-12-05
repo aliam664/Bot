@@ -41,6 +41,14 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      # Never deploy code that fails the checks of the CI workflow (fmt, lint, types, tests).
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Checks (deno task ci)
+        run: deno task ci
+
       - uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -50,6 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ inputs.function }}" = "all" ]; then
+            # supabase/functions/_shared is bundled into each function, never deployed alone.
             slugs=$(find supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' ! -name '.*' -printf '%f\n' | sort)
           else
             slugs="${{ inputs.function }}"
@@ -57,7 +66,7 @@ jobs:
           [ -n "$slugs" ] || { echo "::error::No functions found. Run the sync workflow first."; exit 1; }
           for slug in $slugs; do
             dir="supabase/functions/$slug"
-            if ! ls "$dir"/index.ts "$dir"/index.js >/dev/null 2>&1; then
+            if [ ! -f "$dir/index.ts" ] && [ ! -f "$dir/index.js" ]; then
               echo "::error::$dir has no index.ts — refusing to deploy an empty function"; exit 1
             fi
             echo "::group::deploy $slug"

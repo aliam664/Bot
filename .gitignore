@@ -7,7 +7,7 @@ supabase/.temp/
 supabase/.branches/
 
 # temporary sync backups
-supabase/functions/.*.bak/
+supabase/live/functions/.*.bak/
 
 # tooling
 node_modules/

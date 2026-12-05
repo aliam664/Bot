@@ -3,8 +3,11 @@
 Pull an exact copy of the live Supabase project into this repository.
 
 What it writes (all paths relative to the repo root):
-  supabase/functions/<slug>/...         source code of every deployed Edge Function
+  supabase/live/functions/<slug>/...    exact source of every DEPLOYED Edge Function (read-only
+                                        reference used by tests/parity_test.ts; never edited by hand)
   supabase/functions.json               function metadata (name, version, verify_jwt, ...)
+
+The maintained source code lives in supabase/functions/ and is never touched by this script.
   supabase/migrations/<ver>_<name>.sql  every migration recorded in supabase_migrations.schema_migrations
   supabase/seed/*.sql                   non-personal reference/content data (dictionaries, quiz bank, config)
   supabase/snapshots/*                  cron jobs, secret *names*, extensions, schema dump (if possible)
@@ -36,6 +39,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.error
@@ -43,6 +47,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SUPA = ROOT / "supabase"
+LIVE = SUPA / "live" / "functions"  # deployed code (reference); supabase/functions = maintained source
 API = "https://api.supabase.com/v1"
 TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
 REF = os.environ.get("SUPABASE_PROJECT_REF", "ewjvnqlqacljflvjbpbv").strip()
@@ -126,7 +131,7 @@ def sync_functions() -> list[dict]:
     if skipped:
         log("  skipping non-bot functions: " + ", ".join(skipped))
         for slug in skipped:
-            shutil.rmtree(SUPA / "functions" / slug, ignore_errors=True)
+            shutil.rmtree(LIVE / slug, ignore_errors=True)
     items = [f for f in items if f["slug"].startswith(BOT_FUNCTION_PREFIX)]
     meta = []
     for f in sorted(items, key=lambda x: x["slug"]):
@@ -154,37 +159,42 @@ def sync_functions() -> list[dict]:
         return meta
 
     env = dict(os.environ, SUPABASE_ACCESS_TOKEN=TOKEN)
+    LIVE.mkdir(parents=True, exist_ok=True)
     failed = []
     for f in meta:
         slug = f["slug"]
-        target = SUPA / "functions" / slug
-        tmp_backup = None
-        if target.exists():
-            tmp_backup = target.with_name(f".{slug}.bak")
-            shutil.rmtree(tmp_backup, ignore_errors=True)
-            target.rename(tmp_backup)
+        target = LIVE / slug
         ok = False
-        for extra in (["--use-api"], [], ["--legacy-bundle"]):
-            cmd = ["supabase", "functions", "download", slug, "--project-ref", REF, *extra]
-            log("  $ " + " ".join(cmd))
-            res = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True,
-                                 stdin=subprocess.DEVNULL, timeout=600)
-            has_code = target.exists() and any(
-                p.suffix in (".ts", ".tsx", ".js", ".mjs") for p in target.rglob("*")
-            )
-            if res.returncode == 0 and has_code:
-                ok = True
-                break
-            log("    -> failed: " + (res.stderr or res.stdout).strip()[-400:])
-        if ok:
-            if tmp_backup:
-                shutil.rmtree(tmp_backup, ignore_errors=True)
-            log(f"  ✓ {slug} v{f.get('version')}")
-        else:
-            failed.append(slug)
-            if tmp_backup:  # keep the previous copy instead of losing code
+        # `supabase functions download` always writes to ./supabase/functions/<slug>, so it runs
+        # in a scratch directory and the result is moved into supabase/live/functions/.
+        with tempfile.TemporaryDirectory(prefix="uhm-dl-") as work:
+            work_path = pathlib.Path(work)
+            (work_path / "supabase").mkdir()
+            shutil.copy(SUPA / "config.toml", work_path / "supabase" / "config.toml")
+            downloaded = work_path / "supabase" / "functions" / slug
+            for extra in (["--use-api"], [], ["--legacy-bundle"]):
+                shutil.rmtree(work_path / "supabase" / "functions", ignore_errors=True)
+                cmd = ["supabase", "functions", "download", slug, "--project-ref", REF, *extra]
+                log("  $ " + " ".join(cmd))
+                res = subprocess.run(cmd, cwd=work_path, env=env, capture_output=True, text=True,
+                                     stdin=subprocess.DEVNULL, timeout=600)
+                has_code = downloaded.exists() and any(
+                    p.suffix in (".ts", ".tsx", ".js", ".mjs") for p in downloaded.rglob("*")
+                )
+                if res.returncode == 0 and has_code:
+                    ok = True
+                    break
+                log("    -> failed: " + (res.stderr or res.stdout).strip()[-400:])
+            if ok:
                 shutil.rmtree(target, ignore_errors=True)
-                tmp_backup.rename(target)
+                shutil.move(str(downloaded), str(target))
+                # Shared modules imported by the deployed code (e.g. _shared/) come along.
+                for extra_dir in (work_path / "supabase" / "functions").iterdir():
+                    if extra_dir.is_dir() and extra_dir.name.startswith("_"):
+                        shutil.copytree(extra_dir, LIVE / extra_dir.name, dirs_exist_ok=True)
+                log(f"  ✓ {slug} v{f.get('version')}")
+            else:
+                failed.append(slug)  # the previous copy in supabase/live/ is kept
     if failed:
         raise RuntimeError("could not download functions: " + ", ".join(failed))
     return meta
@@ -369,7 +379,7 @@ def main() -> int:
         f"- Time: {now}",
         f"- Project: {project.get('name')} (`{REF}`), region `{project.get('region')}`",
         f"- Postgres: {project.get('database', {}).get('version', '?')}",
-        f"- Edge Functions: {len(fmeta)}",
+        f"- Edge Functions: {len(fmeta)} (deployed code in `supabase/live/functions/`)",
         f"- Migrations: {len(migs)} (latest `{migs[-1]['version']}_{migs[-1]['name']}`)" if migs else "- Migrations: 0",
         f"- Scope: Telegram bot only (functions `uhm-*`, schema `public.uhm_*`); "
         f"{sum(1 for m in migs if m.get('launcher'))} launcher migrations kept as placeholders",
