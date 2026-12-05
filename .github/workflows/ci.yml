@@ -41,6 +41,9 @@ jobs:
       - name: Sync logic tests (scripts/functions_sync.py)
         run: deno task test-sync
 
+      - name: Quiz bank SQL is up to date with content/quiz
+        run: deno task quiz-bank
+
       - name: Scaffolding still works
         run: |
           deno task new-function ci-probe

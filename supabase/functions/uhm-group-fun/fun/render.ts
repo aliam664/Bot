@@ -3,6 +3,7 @@ import { FUN_ALPHABET, splitBar } from "../../_shared/games.ts";
 import { button, keyboard } from "../../_shared/keyboard.ts";
 import { FA_DIGITS, faNum } from "../../_shared/text.ts";
 import { feedbackSquares } from "../config.ts";
+import { quizTag } from "./quiz_topics.ts";
 
 // ============================================================================
 // Group Fun Games & Leaderboards
@@ -19,7 +20,10 @@ export function funView(g: any) {
   if (g.kind === "quiz") {
     const voters: string[] = Array.isArray(g.voters) ? g.voters : [];
     const winners: any[] = Array.isArray(g.quiz_winners) ? g.quiz_winners : [];
-    text = `UHM | اطلاعات عمومی${goldTag}\n━━━━━━━━━━━━━━\n\n${g.prompt}\n\n`;
+    // Rounds from the topic picker carry category/level (uhm_fun_view); older ones don't.
+    const tag = quizTag(g.category, g.level);
+    const head = tag ? `UHM | کوییز · ${tag}` : "UHM | اطلاعات عمومی";
+    text = `${head}${goldTag}\n━━━━━━━━━━━━━━\n\n${g.prompt}\n\n`;
 
     if (g.state === "open") {
       if (voters.length > 0) {
@@ -185,6 +189,12 @@ export function funView(g: any) {
 
   if (g.state === "open") {
     rows.push([close]);
+  } else if (g.kind === "quiz" && g.category) {
+    rows.push([
+      button("یه دست دیگه 🔄", `fun:qa:${g.category}:${g.level || "any"}`),
+      button("موضوع دیگه 📚", "fun:qm"),
+    ]);
+    rows.push([button("بازی شانسی 🎲", "fun:next:random"), button("جدول این هفته 🏆", "fun:score:week")]);
   } else {
     rows.push([
       button("یه دست دیگه 🔄", `fun:again:${g.kind}`),

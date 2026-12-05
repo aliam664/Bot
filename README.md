@@ -48,17 +48,21 @@
 ├── docs/
 │   ├── SYNC.md                       ← اتصال دوطرفه‌ی گیت‌هاب ⇄ Supabase
 │   ├── ARCHITECTURE.md               ← نقشه‌ی کامل کد، مسیر آپدیت‌ها، کتابخانه‌ی مشترک
-│   └── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
+│   ├── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
+│   └── QUIZ_BANK.md                  ← بانک سوال کوییز: ۸ موضوع × ۳ سطح، افزودن سوال، مجوز OpenTDB
+├── content/quiz/                     ← ✏️ سوال‌های کوییز به‌صورت JSON (۸ فایل، ۷۳۶ سوال)
 ├── scripts/
 │   ├── new_function.ts               ← ساخت تابع جدید با ساختار استاندارد + تست (deno task new-function)
 │   ├── functions_sync.py             ← اتصال دوطرفه‌ی Edge Functionها (check / pull / guard) + tests/
+│   ├── build_quiz_bank.py            ← JSONهای کوییز → SQL (deno task quiz-bank برای بررسی)
 │   ├── sync_from_supabase.py         ← کپی کامل Supabase → مخزن، شامل اسنپ‌شات دیتابیس (فقط بخش ربات)
 │   └── supabase_device_login.py      ← ورود یک‌باره و امن به Supabase از داخل GitHub Actions
 ├── tests/
 │   ├── parity_test.ts                ← مقایسه‌ی رفتار کد مرتب‌شده با کد زنده (۵۵۷ مرحله)
 │   ├── parity-pending.json           ← تابع‌هایی که عمداً تغییر کرده‌اند و هنوز Deploy نشده‌اند
 │   ├── scenarios/                    ← سناریوهای تست هر تابع (آپدیت تلگرام + پاسخ جعلی دیتابیس/تلگرام)
-│   ├── unit/                         ← تست واحد کتابخانه‌ی مشترک
+│   ├── unit/                         ← تست واحد کتابخانه‌ی مشترک و محتوای بانک سوال
+│   ├── db/                           ← تست Migrationها روی Postgres واقعی درون‌حافظه‌ای (PGlite؛ deno task test-db)
 │   ├── functions/                    ← تست رفتاری تابع‌ها/قابلیت‌های جدید
 │   └── support/                      ← دنیای جعلی آفلاین (world.ts)، harness.ts، سازنده‌ی آپدیت‌ها
 ├── .github/
@@ -109,7 +113,7 @@ deno task new-function quiz                    # تابع وبهوک جدید + 
 deno task new-function daily-report --kind job # تابع کرون جدید
 ```
 
-📘 جزئیات: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · ➕ افزودن قابلیت: [`docs/ADDING_FEATURES.md`](docs/ADDING_FEATURES.md)
+📘 جزئیات: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · ➕ افزودن قابلیت: [`docs/ADDING_FEATURES.md`](docs/ADDING_FEATURES.md) · 📚 افزودن سوال کوییز: [`docs/QUIZ_BANK.md`](docs/QUIZ_BANK.md)
 
 ---
 
@@ -180,7 +184,7 @@ flowchart TD
 |---|---|
 | `/wordle` | Wordle فارسی گروهی (۳ تا ۹ حرف، دیکشنری ۷۶٬۷۷۱ کلید + ۱٬۴۶۱ واژه‌ی منتخب با راهنما) |
 | `/duel` | دوئل دو نفره با شرط امتیاز (ریپلای روی حریف + «دوئل» یا `دوئل @username 50`) — روم‌ها: 🎲 تاس، ✂️ سنگ‌کاغذقیچی، ❌ دوز ۳×۳، ⚡ کوییز ۱به۱، 🔐 کد ۴ رقمی |
-| `/quiz` | مسابقه‌ی اطلاعات عمومی |
+| `/quiz` | کوییز چندنفره با **۸ موضوع × ۳ سطح** (آسون/متوسط/سخت)؛ منوی انتخاب، یا مستقیم `/quiz تاریخ سخت` — [بانک سوال‌ها](docs/QUIZ_BANK.md) |
 | `/either` | دوراهی؛ حدس نظر جمع |
 | `/word` | حدس کلمه با راهنما |
 | `/number` | پیدا کردن کد مخفی ۴ رقمی |
@@ -293,6 +297,7 @@ flowchart TD
 | پاک‌سازی شخصی | `stage_personal_group_inactivity_cleanup` … `personal_cleanup_exact_preview_snapshot` (۶ فایل) |
 | درگیرسازی، دوئل، راهنما | `uhm_engagement_core_and_fun_v1`, `uhm_engagement_dooz_race_spark_v1`, `uhm_duel_rooms_and_pinned_guides_v1`, `uhm_duel_rpcs_and_guides_v1`, `uhm_auto_register_game_groups_guide_v1` |
 | Wordle | `uhm_wordle_schema`, `uhm_wordle_engine`, `uhm_wordle_display_fix`, `uhm_wordle_words`, `uhm_wordle_front` |
+| کوییز موضوعی (🆕 هنوز روی دیتابیس زنده اعمال نشده) | `uhm_quiz_topics_functions`, `uhm_quiz_topics_data` — [جزئیات](docs/QUIZ_BANK.md) |
 
 </details>
 

@@ -34,7 +34,10 @@ for (const f of files) {
         const where = `${f} ${lv}[${i}] «${it.q}»`;
         assert(typeof it.q === "string" && it.q.trim().length >= 8 && it.q.length <= 300, `${where}: bad question`);
         assert(Array.isArray(it.o) && it.o.length === 4, `${where}: needs exactly 4 options`);
-        assert(it.o.every((o) => typeof o === "string" && o.trim() && o.length <= 60), `${where}: bad option (≤60 chars)`);
+        assert(
+          it.o.every((o) => typeof o === "string" && o.trim() && o.length <= 60),
+          `${where}: bad option (≤60 chars)`,
+        );
         assertEquals(new Set(it.o.map(key)).size, 4, `${where}: options must be distinct`);
         assert(SOURCES.has(it.src), `${where}: src must be otdb|uhm`);
         assert(!/[يك]/.test(it.q + it.o.join("")), `${where}: use Persian ی/ک`);

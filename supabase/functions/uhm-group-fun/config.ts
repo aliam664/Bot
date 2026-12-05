@@ -11,7 +11,7 @@ export const CMD_FUN = /^\/(quiz|word|either|number|score|daily|guide|help|pin)(
 
 export const GROUP_COMMANDS = [
   { command: "duel", description: "دوئل و شرط‌بندی دو نفره (با ریپلای یا تگ)" },
-  { command: "quiz", description: "مسابقه اطلاعات عمومی (چندنفره)" },
+  { command: "quiz", description: "کوییز موضوعی: ۸ موضوع، ۳ سطح (چندنفره)" },
   { command: "either", description: "دوراهی و حدس نظر جمع" },
   { command: "word", description: "حدس کلمه گروهی" },
   { command: "number", description: "پیدا کردن کد ۴ رقمی" },

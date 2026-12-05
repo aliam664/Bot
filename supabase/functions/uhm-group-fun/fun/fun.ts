@@ -1,4 +1,4 @@
-// Fun games: /quiz /either /word /number, /score, /daily, number guesses, "fun:*" callbacks.
+// Fun games: /quiz (topic + level picker) /either /word /number, /score, /daily, number guesses, "fun:*" callbacks.
 import { isGroupChat } from "../../_shared/chat.ts";
 import { FUN_ALPHABET } from "../../_shared/games.ts";
 import { button, keyboard } from "../../_shared/keyboard.ts";
@@ -8,17 +8,41 @@ import { parseId } from "../config.ts";
 import { duelErrorText } from "../duel/duel.ts";
 import { duelView } from "../duel/render.ts";
 import { funView, renderScorePayload } from "./render.ts";
+import {
+  isQuizMenu,
+  parseQuizArgs,
+  type QuizFilter,
+  quizFilter,
+  quizLevelMenu,
+  quizTopic,
+  quizTopicMenu,
+} from "./quiz_topics.ts";
 import { ensureGroupGuide } from "../guide.ts";
 
-export async function funStart(chat: number, user: any, kind: string) {
-  const result = await db("rpc/uhm_fun_start", {
-    method: "POST",
-    body: { p_chat: chat, p_user: user.id, p_kind: kind, p_force_golden: false },
-  });
+export async function funStart(chat: number, user: any, kind: string, filter: QuizFilter = {}) {
+  const base = { p_chat: chat, p_user: user.id, p_kind: kind, p_force_golden: false };
+  const filtered = kind === "quiz" && Boolean(filter.category || filter.level);
+  let result: any;
+  if (filtered) {
+    try {
+      result = await db("rpc/uhm_fun_start", {
+        method: "POST",
+        body: { ...base, p_category: filter.category ?? null, p_level: filter.level ?? null },
+      });
+    } catch (_) {
+      // Database without the topic/level migration yet: play a random quiz instead.
+      console.error("quiz topic filter unavailable, falling back to a random quiz");
+      result = await db("rpc/uhm_fun_start", { method: "POST", body: base });
+    }
+  } else {
+    result = await db("rpc/uhm_fun_start", { method: "POST", body: base });
+  }
   const errors: Record<string, string> = {
     already_open: "یه دست از این بازی همین الان تو گروه بازه؛ اول همونو تموم کنین.",
     cooldown: "چند ثانیه نفس بگیر، الان می‌تونی بزنی!",
-    exhausted: "سوال‌های این بخش فعلاً تموم شده.",
+    exhausted: filtered
+      ? "برای این موضوع و سطح فعلاً سوالی نداریم؛ یه موضوع دیگه انتخاب کن."
+      : "سوال‌های این بخش فعلاً تموم شده.",
   };
   if (result?.error) {
     return { errorText: errors[result.error] || "الان نشد بازی رو باز کنم، دوباره امتحان کن." };
@@ -45,6 +69,69 @@ export async function funStart(chat: number, user: any, kind: string) {
       } catch (_) { /* best effort */ }
     }
     throw e;
+  }
+}
+
+/**
+ * /quiz [topic] [level]: no arguments → topic menu; topic only → level menu;
+ * topic and/or level → start right away (e.g. "/quiz تاریخ سخت").
+ */
+export async function funQuizCommand(m: any, rest: string) {
+  const chat = m.chat.id;
+  const filter = parseQuizArgs(rest);
+  if (filter.category && !filter.level) {
+    await tg("sendMessage", { chat_id: chat, ...quizLevelMenu(filter.category) });
+    return;
+  }
+  if (filter.category || filter.level) {
+    const res = await funStart(chat, m.from, "quiz", filter);
+    if (res?.errorText) await tg("sendMessage", { chat_id: chat, text: res.errorText });
+    return;
+  }
+  await tg("sendMessage", { chat_id: chat, ...quizTopicMenu() });
+}
+
+/** Topic / level picker buttons ("fun:qm|qb|qt|ql|qa"); see quiz_topics.ts. */
+async function quizMenuCallback(q: any, chat: number, act: string, parts: string[]) {
+  const msg = q.message;
+  const onMenu = isQuizMenu(msg.text);
+  const show = async (view: { text: string; reply_markup: any }) => {
+    if (onMenu) {
+      await tg("editMessageText", { chat_id: chat, message_id: msg.message_id, ...view });
+    } else {
+      await tg("sendMessage", { chat_id: chat, ...view });
+    }
+  };
+
+  if (act === "qm" || act === "qb") {
+    await answer(q);
+    if (act === "qm" || !onMenu) {
+      await tg("sendMessage", { chat_id: chat, ...quizTopicMenu() });
+    } else {
+      await show(quizTopicMenu());
+    }
+    return;
+  }
+
+  if (act === "qt") {
+    const topic = parts[2] || "";
+    await answer(q);
+    if (topic !== "all" && !quizTopic(topic)) return;
+    await show(quizLevelMenu(topic));
+    return;
+  }
+
+  // "ql" (from the level menu) / "qa" (play again on a finished card)
+  const res = await funStart(chat, q.from, "quiz", quizFilter(parts[2], parts[3]));
+  if (res?.errorText) {
+    await answer(q, res.errorText, true);
+    return;
+  }
+  await answer(q, "بزن بریم! 🎯");
+  if (act === "ql" && onMenu) {
+    try {
+      await tg("deleteMessage", { chat_id: chat, message_id: msg.message_id });
+    } catch (_) { /* best effort: the cleanup queue removes it later anyway */ }
   }
 }
 
@@ -217,6 +304,11 @@ export async function funCallback(q: any) {
       (msg.text.includes("UHM | لیگ هفتگی") || msg.text.includes("UHM | جدول کل دوران"));
     await answer(q);
     await funScore(chat, q.from.id, mode, isScoreCard ? msg.message_id : undefined);
+    return;
+  }
+
+  if (act === "qm" || act === "qb" || act === "qt" || act === "ql" || act === "qa") {
+    await quizMenuCallback(q, chat, act, parts);
     return;
   }
 

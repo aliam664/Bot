@@ -5,9 +5,11 @@
     "check": "deno check supabase/functions/*/index.ts tests/",
     "test": "deno test --allow-env --allow-read tests/",
     "parity": "deno test --allow-env --allow-read --no-check tests/parity_test.ts",
-    "ci": "deno fmt --check && deno lint && deno task check && deno task test && deno task test-sync",
+    "ci": "deno fmt --check && deno lint && deno task check && deno task test && deno task test-sync && deno task quiz-bank",
     "new-function": "deno run --allow-read --allow-write --allow-run scripts/new_function.ts",
-    "test-sync": "python3 -m unittest discover -s scripts/tests"
+    "test-sync": "python3 -m unittest discover -s scripts/tests",
+    "test-db": "deno test --allow-env --allow-read tests/db/",
+    "quiz-bank": "python3 scripts/build_quiz_bank.py --check"
   },
   "compilerOptions": {
     "strict": true,
@@ -46,5 +48,9 @@
   },
   "exclude": [
     "supabase/live/"
-  ]
+  ],
+  "imports": {
+    "@electric-sql/pglite": "npm:@electric-sql/pglite@0.2.17"
+  },
+  "lock": false
 }

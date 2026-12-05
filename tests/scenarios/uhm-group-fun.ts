@@ -234,14 +234,16 @@ export const scenarios: Scenario[] = [
   S("bot sender forwarded", T(groupMsg("/quiz", { from: bot }))),
   S("private text forwarded", T(privateMsg(501, "hello"))),
   // fun commands
-  S("/quiz starts a round", T(groupMsg("/quiz")), {
+  S("/quiz opens the topic menu", T(groupMsg("/quiz"))),
+  S("/quiz topic only opens the level menu", T(groupMsg("/quiz تاریخ"))),
+  S("/quiz topic + level starts a round", T(groupMsg("/quiz تاریخ سخت")), {
     db: {
       "rpc:uhm_fun_start": { round: rounds.quiz_open },
       "rpc:uhm_fun_attach": true,
       "rpc:uhm_guide_claim": { should_send: false },
     },
   }),
-  S("/quiz again (commands cached)", T(groupMsg("/quiz@UHM009_BOT")), {
+  S("/quiz level only (commands cached)", T(groupMsg("/quiz@UHM009_BOT آسون")), {
     db: { "rpc:uhm_fun_start": { round: rounds.quiz_open_reveal }, "rpc:uhm_fun_attach": true },
   }),
   S("/word starts", T(groupMsg("/word")), {
@@ -255,7 +257,7 @@ export const scenarios: Scenario[] = [
     db: { "rpc:uhm_fun_start": { round: rounds.either_open }, "rpc:uhm_fun_attach": false },
   }),
   ...["already_open", "cooldown", "exhausted", "other"].map((e) =>
-    S(`/quiz error ${e}`, T(groupMsg("/quiz")), { db: { "rpc:uhm_fun_start": { error: e } } })
+    S(`/quiz error ${e}`, T(groupMsg("/quiz ورزش")), { db: { "rpc:uhm_fun_start": { error: e } } })
   ),
   S("/score", T(groupMsg("/score")), { db: { "rpc:uhm_leaderboard_view": leaderboard } }),
   S("/score empty all", T(groupMsg("/score")), {
@@ -452,6 +454,37 @@ export const scenarios: Scenario[] = [
     db: { "GET uhm_fun_rounds": [{ kind: "word" }], "rpc:uhm_fun_start": { error: "already_open" } },
   }),
   S("fun again unknown kind", T(callback("fun:again:chess")), { db: { "rpc:uhm_fun_start": { error: "exhausted" } } }),
+  // /quiz topic + level picker
+  S(
+    "quiz menu: topic → level menu",
+    T(callback("fun:qt:history", { text: "UHM | کوییز\n━━\n\n📚 موضوع سوال‌ها رو انتخاب کن:" })),
+  ),
+  S("quiz menu: all topics", T(callback("fun:qt:all", { text: "UHM | کوییز\n━━\n\n📚 موضوع سوال‌ها رو انتخاب کن:" }))),
+  S("quiz menu: unknown topic", T(callback("fun:qt:zzz"))),
+  S("quiz menu: back", T(callback("fun:qb", { text: "UHM | کوییز · 📜 تاریخ\n━━\n\nسطح سختی رو انتخاب کن:" }))),
+  S("quiz menu: open from card", T(callback("fun:qm", { text: "UHM | کوییز · 📜 تاریخ" }))),
+  S(
+    "quiz menu: level starts",
+    T(callback("fun:ql:history:hard", { text: "UHM | کوییز · 📜 تاریخ\n━━\n\nسطح سختی رو انتخاب کن:" })),
+    {
+      db: {
+        "rpc:uhm_fun_start": { round: { ...rounds.quiz_open, category: "history", level: "hard" } },
+        "rpc:uhm_fun_attach": true,
+      },
+    },
+  ),
+  S("quiz menu: level exhausted", T(callback("fun:ql:all:easy")), {
+    db: { "rpc:uhm_fun_start": { error: "exhausted" } },
+  }),
+  S("quiz play again keeps topic", T(callback("fun:qa:animals:any")), {
+    db: {
+      "rpc:uhm_fun_start": { round: { ...rounds.quiz_open, category: "animals", level: "medium" } },
+      "rpc:uhm_fun_attach": true,
+    },
+  }),
+  S("quiz card closed with topic", T(callback("fun:close:88")), {
+    db: { "rpc:uhm_fun_action": { round: { ...rounds.quiz_closed, category: "geography", level: "easy" } } },
+  }),
   S("fun bad id", T(callback("fun:pick:abc:1"))),
   S("fun bad pick", T(callback("fun:pick:88:9"))),
   S("fun bad letter index", T(callback("fun:letter:88:99"))),
