@@ -50,7 +50,8 @@
     "supabase/live/"
   ],
   "imports": {
-    "@electric-sql/pglite": "npm:@electric-sql/pglite@0.2.17"
+    "@electric-sql/pglite": "npm:@electric-sql/pglite@0.2.17",
+    "@electric-sql/pglite/vector": "npm:@electric-sql/pglite@0.2.17/vector"
   },
   "lock": false
 }

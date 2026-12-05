@@ -3,7 +3,8 @@
 // one-off import of the group history (Telegram Desktop → Export chat history → JSON).
 import { BOT_ID } from "../_shared/env.ts";
 import { answerCallback, rpc, tg, tgQuiet } from "./clients.ts";
-import { kbWords, type Photo, photoOf, termsOf, textOf } from "./kb.ts";
+import { isNonSolution, NOT_A_SOLUTION, type Photo, photoOf, termsOf, textOf } from "./kb.ts";
+import { meaningSearch, wordSearch } from "./kb_find.ts";
 import { runKnowledge, type RunResult, saveCard } from "./kb_learn.ts";
 import { archivePhotos, downloadFile, MAX_PHOTOS, sendPhotos } from "./media.ts";
 import { esc, faNum, tehranTime } from "./text.ts";
@@ -31,20 +32,31 @@ export function homeView(v: any) {
   const t = v.today || {};
   const top: any[] = v.top || [];
   const fromKb = Number(t.kb_direct || 0) + Number(t.kb_answer || 0) + Number(t.kb_cache || 0);
+  const sem = v.semantic || {};
+  const hist = v.history || {};
+  const semLine = !sem.key
+    ? "⏸ خاموش — برای روشن شدن، از پنل دستیار یک کلید Gemini اضافه کن (فعلاً جستجو با کلمه‌هاست)"
+    : `✅ روشن (${faNum(sem.ready || 0)} از ${faNum(v.approved || 0)} کارت آماده)${
+      sem.retry_at && Date.parse(sem.retry_at) > Date.parse(v.now || "") ? " · ⚠️ الان خطا داد، کمی بعد دوباره" : ""
+    }`;
+  const histLine = hist.done_at
+    ? `\nپیام‌های قبلی گروه: ✅ ${tehranTime(hist.done_at)} به صف تحلیل اضافه شد`
+    : Number(hist.available) > 0
+    ? `\nپیام‌های قبلی گروه: ${faNum(hist.available)} پیام هنوز تحلیل نشده (دکمه‌ی 📜)`
+    : "";
   const text = `📚 <b>دانشنامه‌ی گروه</b>
 ━━━━━━━━━━━━━━
 یادگیری خودکار: ${s.enabled ? "✅ روشن" : "⏸ خاموش"}
 گروه: ${s.chat ? esc(v.chat_title || String(s.chat)) : "— (از تنظیمات انتخاب کن)"}
 کارت‌ها: ${faNum(v.approved || 0)} فعال · ${faNum(v.pending || 0)} منتظر تأیید
 سوال‌های بی‌جواب: ${faNum(v.unanswered || 0)}
-پیام‌های در صف تحلیل: ${faNum(v.inbox || 0)} · آخرین تحلیل: ${tehranTime(s.last_run)}
+پیام‌های در صف تحلیل: ${faNum(v.inbox || 0)} · آخرین تحلیل: ${tehranTime(s.last_run)}${histLine}
+🧠 جستجوی معنایی: ${semLine}
 زمان‌بندی: هر ${faNum(s.interval)} دقیقه، وقتی ${faNum(s.idle)} دقیقه کسی از دستیار سوال نپرسیده
 امروز: ${faNum(t.kb_calls || 0)} از ${faNum(s.calls)} تحلیل (~${faNum(t.kb_tokens || 0)} توکن) · ${
     faNum(t.kb_cards || 0)
   } کارت تازه
-جواب از دانشنامه: ${faNum(fromKb)} (${faNum(t.kb_direct || 0)} مستقیم و بدون هوش مصنوعی) · «نمی‌دونم»: ${
-    faNum(t.kb_unknown || 0)
-  }${
+جواب از دانشنامه: ${faNum(fromKb)} · «نمی‌دونم»: ${faNum(t.kb_unknown || 0)}${
     top.length
       ? `\n\n🔥 پرکاربردترین‌ها:\n${top.map((c) => `• ${esc(cut(c.problem, 60))} (${faNum(c.hits)})`).join("\n")}`
       : ""
@@ -61,6 +73,9 @@ export function homeView(v: any) {
       ],
       [b("➕ آموزش دستی", "ai:kbadd"), b("🔎 جستجو", "ai:kbq")],
       [b("▶️ تحلیل همین الان", "ai:kbrun"), b("⚙️ تنظیمات", "ai:kbs")],
+      ...(!hist.done_at && Number(hist.available) > 0
+        ? [[b(`📜 تحلیل پیام‌های قبلی (${faNum(hist.available)})`, "ai:kbh")]]
+        : []),
       [b("📦 وارد کردن تاریخچه", "ai:kbimp"), b("« پنل دستیار", "ai:p")],
     ]),
   };
@@ -301,6 +316,44 @@ export async function kbCallback(q: any, parts: string[]) {
       });
       return;
     }
+    case "kbh": {
+      await answerCallback(q);
+      const v = await rpc("kb_view");
+      const n = Number(v?.history?.available || 0);
+      if (!n) return home();
+      return edit({
+        text: `📜 <b>تحلیل پیام‌های قبلی گروه</b>\n\n` +
+          `${faNum(n)} پیام از قبل از شروع یادگیری، تو آمار ربات هست. با این دکمه همه‌شون یک‌بار وارد صف تحلیل می‌شن ` +
+          `و هوش مصنوعی سوال‌وجواب‌هاشون رو جدا می‌کنه و کارت می‌سازه.\n\n` +
+          `• گپ و شوخی بدون هوش مصنوعی کنار گذاشته می‌شه؛ فقط گفتگوهای سوال‌وجواب تحلیل می‌شن.\n` +
+          `• هر چند دقیقه یه بخش (فقط وقتی کسی از دستیار سوال نمی‌پرسه)، با همون سقف روزانه‌ی ${
+            faNum(v?.settings?.calls || 0)
+          } درخواست.\n` +
+          `• این پیام‌ها ریپلای و عکس ندارن، پس کارت‌هاشون فقط متن دارن.\n` +
+          `• فقط یک بار برای هر گروه انجام می‌شه.`,
+        ...HTML,
+        reply_markup: kb([[b("✅ شروع کن", "ai:kbhy"), b("« دانشنامه", "ai:kb")]]),
+      });
+    }
+    case "kbhy": {
+      const r = await rpc("kb_history_import");
+      if (!r?.ok) {
+        await answerCallback(q, r?.reason === "done" ? "قبلاً انجام شده" : "الان ممکن نیست");
+        return home();
+      }
+      await answerCallback(q, `${faNum(r.added || 0)} پیام وارد صف شد`);
+      const chat = msg.chat.id;
+      await edit({
+        text: `✅ ${faNum(r.added || 0)} پیام قبلی وارد صف تحلیل شد.\n` +
+          "اولین بخش همین الان تحلیل می‌شه و بقیه خودکار هر چند دقیقه یک بار؛ نتیجه‌ها تو «منتظر تأیید» و آمار دانشنامه دیده می‌شن.",
+        reply_markup: kb([[b("« دانشنامه", "ai:kb")]]),
+      });
+      await background(async () => {
+        const res = await runKnowledge(true);
+        if (res.ran) await tgQuiet("sendMessage", { chat_id: chat, text: runText(res) });
+      });
+      return;
+    }
     case "kbs":
       await answerCallback(q);
       return edit(await settingsView());
@@ -378,6 +431,10 @@ export async function kbSessionMessage(m: any, session: any): Promise<boolean> {
     case "kb_add_a":
     case "kb_answer": {
       if (!text && !photo) return !(await needText());
+      if (!photo && isNonSolution(text)) {
+        await reply({ text: NOT_A_SOLUTION.split("\n")[0] + "\nخود راه‌حل رو بنویس.", reply_markup: cancelKb });
+        return true;
+      }
       let problem = String(data.q || "");
       if (session.state === "kb_answer") {
         const u = await rpc("kb_unanswered_get", { p_id: Number(data.uid) });
@@ -408,6 +465,10 @@ export async function kbSessionMessage(m: any, session: any): Promise<boolean> {
       const c = await rpc("kb_card_get", { p_id: Number(data.id) });
       if (!c) return gone("کارت پیدا نشد.");
       const isQ = session.state === "kb_edit_q";
+      if (!isQ && isNonSolution(text)) {
+        await reply({ text: NOT_A_SOLUTION.split("\n")[0] + "\nخود راه‌حل رو بنویس.", reply_markup: cancelKb });
+        return true;
+      }
       await rpc("kb_card_update", {
         p_id: c.id,
         ...(isQ ? { p_problem: text, p_terms_a: termsOf(text, c.keywords || "") } : {
@@ -443,9 +504,14 @@ export async function kbSessionMessage(m: any, session: any): Promise<boolean> {
     case "kb_search": {
       if (!(await needText(2))) return true;
       await rpc("session_clear", { p_user: user }).catch(() => null);
-      const words = kbWords(text);
-      const r = words.length ? await rpc("kb_search", { p_words: words, p_limit: 8, p_status: "any" }) : null;
-      const items: any[] = r?.items || [];
+      const [byMeaning, byWords] = await Promise.all([
+        meaningSearch(text, "any", 6, 0.55),
+        wordSearch(text, "any", 8),
+      ]);
+      const items: any[] = [];
+      for (const c of [...(byMeaning || []), ...byWords.cards]) {
+        if (items.length < 8 && !items.some((x) => x.id === c.id)) items.push(c);
+      }
       await reply({
         text: items.length
           ? `🔎 نتیجه‌ها برای «${esc(cut(text, 50))}»:`

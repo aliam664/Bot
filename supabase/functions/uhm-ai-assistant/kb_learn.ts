@@ -10,7 +10,7 @@
 //      leftovers wait for the next run; duplicates are merged in the database, not by AI.
 import { ADMIN_IDS } from "../_shared/env.ts";
 import { notifyAdmins, rpc, tgQuiet } from "./clients.ts";
-import { CATEGORIES, KB_TOPIC, kbWords, type Photo, sameProblem, termsOf } from "./kb.ts";
+import { CATEGORIES, isNonSolution, KB_TOPIC, kbWords, type Photo, sameProblem, termsOf } from "./kb.ts";
 import { archivePhotos } from "./media.ts";
 import { complete } from "./pool.ts";
 import type { ChatMessage } from "./providers.ts";
@@ -206,6 +206,8 @@ export function pack(threads: Thread[], admins: Set<string>): Packed[] {
 export const EXTRACT_PROMPT = `از گفتگوهای یه گروه تلگرامی فارسی درباره‌ی ${KB_TOPIC} «کارت دانش» درمیاری.
 هر «## T<n>» یه گفتگوست. A، B، … آدم‌ها هستن (A پرسنده)، ★ یعنی ادمین گروه، ↩ یعنی ریپلای به اون نفر، [📷P3: …] یعنی عکس (فقط کپشنش رو داری)، ✔ یعنی پرسنده تشکر یا تأیید کرده.
 فقط وقتی کارت بساز که یه مشکل یا سوال واقعی و یه جواب مشخص و به‌دردبخور تو گفتگو باشه. شوخی، گپ، بحث بی‌نتیجه و جواب‌های مشکوک یا متناقض رو رد کن. چیزی از خودت اضافه نکن.
+«راه‌حل» یعنی کاری که مشکل رو حل می‌کنه. این‌ها راه‌حل نیستن و کارت نمی‌شن: «بیشتر توضیح بده»، «عکس بفرست»، «آره کمکت می‌کنم»، «بیا پی‌وی»، «منم همین مشکل رو دارم»، سلام و احوال‌پرسی.
+یه مشکل کلی مثل «بازیم خراب شده» یا «کمکم کنید» کارت نمی‌شه، مگه اینکه بعدش معلوم بشه دقیقاً چی بوده و چطور حل شده؛ اون‌وقت q رو دقیق بنویس.
 خروجی فقط JSON، بدون هیچ متن دیگه:
 {"cards":[{"t":1,"q":"مشکل، کلی و کوتاه","a":"راه‌حل کامل و قدم‌به‌قدم (لینک‌ها دقیق)","c":"دسته","k":"۳ تا ۸ کلمه‌ی کلیدی فارسی و انگلیسی","p":["P3"],"s":80,"ok":true,"adm":false}]}
 c یکی از: ${CATEGORIES.join("، ")}.
@@ -243,7 +245,7 @@ export function parseCards(raw: string): Extracted[] | null {
   for (const c of data.cards) {
     const q = String(c?.q || "").replace(/\s+/g, " ").trim();
     const ans = String(c?.a || "").trim();
-    if (q.length < 6 || ans.length < 8) continue;
+    if (q.length < 6 || ans.length < 8 || isNonSolution(ans)) continue;
     out.push({
       q: q.slice(0, 400),
       a: ans.slice(0, 2000),
