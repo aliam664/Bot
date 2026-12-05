@@ -1,0 +1,157 @@
+// Pure logic of the knowledge base: words, matching, topics, threads, transcript,
+// model output parsing and the Telegram export reader.
+// deno-lint-ignore-file no-explicit-any
+import { assert, assertEquals } from "../support/assert.ts";
+import { installEnv } from "../support/world.ts";
+
+installEnv();
+const kb = await import("../../supabase/functions/uhm-ai-assistant/kb.ts");
+const learn = await import("../../supabase/functions/uhm-ai-assistant/kb_learn.ts");
+const admin = await import("../../supabase/functions/uhm-ai-assistant/kb_admin.ts");
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, 0) + min * 60_000).toISOString();
+const row = (id: number, user: number, body: string, min: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  user,
+  reply: null,
+  kind: "text" as const,
+  body,
+  file: null,
+  uid: null,
+  album: null,
+  at: at(min),
+  ...extra,
+});
+
+Deno.test("words: normalised, no stop words, unique", () => {
+  assertEquals(kb.kbWords("سلام بچه‌ها، کسی می‌دونه چرا Content Manager باز نمیشه؟؟"), ["content", "manager", "باز"]);
+  assertEquals(kb.kbWords("كانتنت منيجر"), ["کانتنت", "منیجر"], "Arabic letters → Persian");
+  assertEquals(kb.termsOf("CSP", "csp شیدر"), "csp شیدر");
+});
+
+Deno.test("matching: share of the question's words, prefixes count", () => {
+  const terms = kb.termsOf("Content Manager باز نمی‌شه", "cm دات‌نت");
+  assertEquals(kb.matchScore(["content", "manager", "باز"], terms), { score: 1, common: 3 });
+  assertEquals(kb.matchScore(["managers", "گرافیک"], terms).common, 1);
+  assert(kb.sameProblem("Content Manager باز نمی‌شه", "content manager اصلا باز نمیشه"));
+  assert(!kb.sameProblem("Content Manager باز نمی‌شه", "فرمان لاجیتک کار نمی‌کنه"));
+  const scored = kb.scoreCards(["فرمان", "لاجیتک"], [
+    { id: 1, problem: "", solution: "", terms_a: "صفحه سیاه" },
+    { id: 2, problem: "", solution: "", terms_a: "فرمان لاجیتک کار" },
+  ]);
+  assertEquals(scored[0].id, 2);
+  assert(kb.isDirect(scored[0], ["فرمان", "لاجیتک"]) && !kb.isRelevant(scored[1]));
+});
+
+Deno.test("topics: the bot's games vs the racing game", () => {
+  assertEquals(kb.topicOf("وردل چطوری بازی میشه؟"), "bot");
+  assertEquals(kb.topicOf("امتیاز دوز چنده"), "bot");
+  assertEquals(kb.topicOf("Content Manager ارور میده"), "game");
+  assertEquals(kb.topicOf("مود ماشین رو کجا بریزم؟"), "game");
+  assertEquals(kb.topicOf("فرمان G29 رو نمی‌شناسه"), "game");
+  assertEquals(kb.topicOf("پایتخت فرانسه کجاست"), "unknown");
+  assertEquals(kb.topicOf("فرمان رو ویندوز نمیشناسه"), "game", "«ویندوز» is not the dooz game");
+  assertEquals(kb.topicOf("/dooz چطوریه"), "bot");
+});
+
+Deno.test("card references and the 'no answer' marker", () => {
+  assertEquals(kb.takeRefs("اول CSP رو آپدیت کن [[2]]\n[[1, 2]]", 2), { text: "اول CSP رو آپدیت کن", used: [1, 0] });
+  assertEquals(kb.takeRefs("جواب [[7]]", 2).used, [], "out of range");
+  assert(kb.isNoAnswer("NO_ANSWER") && kb.isNoAnswer("متاسفم NO_ANSWER") && !kb.isNoAnswer("جواب"));
+  const msgs = kb.buildKbMessages("سوال؟", [{ id: 5, problem: "مشکل", solution: "x".repeat(2000) }]);
+  assert(msgs[0].content.includes("[1] مشکل: مشکل"));
+  assert(msgs[0].content.length < 2200, "a card's solution is cut");
+  assert(!msgs[0].content.includes("دانسته‌ها"), "the bot knowledge is not sent with card answers");
+});
+
+Deno.test("threads: reply links, albums, the same person writing on, a loose answer", () => {
+  const rows = [
+    row(1, 10, "کسی میدونه چرا CM باز نمیشه؟", 0),
+    row(2, 10, "ویندوز ۱۰ دارم", 0.5),
+    row(3, 20, "دات نت ۴.۸ رو نصب کن درست میشه", 2, { reply: 1 }),
+    row(4, 10, "مرسی درست شد", 3, { reply: 3 }),
+    row(5, 30, "😂😂", 1),
+    row(6, 40, "کسی تا حالا سرور دریفت ایرانی رفته؟", 10),
+    row(7, 50, "آره سرور فلان رو برو آدرسش تو کانال هست", 11),
+    row(8, 60, "عکس", 30, { kind: "photo", file: "f1", album: "A" }),
+    row(9, 60, "", 30.1, { kind: "photo", file: "f2", album: "A" }),
+  ];
+  const threads = learn.buildThreads(rows as any);
+  const of = (id: number) => threads.find((t: any) => t.ids.includes(id))!.ids.sort((a: number, b: number) => a - b);
+  assertEquals(of(1), [1, 2, 3, 4]);
+  assertEquals(of(5), [5]);
+  assertEquals(of(6), [6, 7], "an answer without a reply right after an unanswered question");
+  assertEquals(of(8), [8, 9]);
+  const cand = threads.filter(learn.isCandidate).map((t: any) => t.ids[0]).sort();
+  assertEquals(cand, [1, 6]);
+});
+
+Deno.test("transcript: anonymous letters, admins starred, photos as placeholders, confirmation", () => {
+  const rows = [
+    row(1, 10, "@ali_reza کمک! فرمان g29 کار نمیکنه 09121234567", 0),
+    row(2, 20, "G Hub رو نصب کن", 1, { reply: 1 }),
+    row(3, 20, "اینجا رو تیک بزن", 1.5, { kind: "photo", file: "file-xyz", uid: "u1", reply: 1 }),
+    row(4, 10, "مرسی درست شد", 3, { reply: 2 }),
+  ];
+  const [t] = learn.buildThreads(rows as any);
+  const photos = new Map();
+  const text = learn.renderThread(1, t, new Set(["20"]), photos);
+  assertEquals(
+    text,
+    "## T1\nA: @user کمک! فرمان g29 کار نمیکنه [شماره]\nB★ ↩A: G Hub رو نصب کن\nB★ ↩A: [📷P1: اینجا رو تیک بزن]\nA ↩B★: ✔ مرسی درست شد",
+  );
+  assertEquals(photos.get("P1"), { file_id: "file-xyz", uid: "u1" });
+  assert(!text.includes("10") && !text.includes("ali_reza"), "no ids or usernames");
+});
+
+Deno.test("packing: chunks stay under the size limit", () => {
+  const threads = Array.from({ length: 40 }, (_, i) => ({
+    rows: [row(i * 2, 1, "سوال؟ " + "الف ".repeat(100), i), row(i * 2 + 1, 2, "جواب " + "ب ".repeat(100), i + 0.5)],
+    ids: [i * 2, i * 2 + 1],
+  }));
+  const chunks = learn.pack(threads as any, new Set());
+  assert(chunks.length > 1);
+  assert(chunks.every((c: any) => c.text.length <= learn.KB_CHUNK_CHARS));
+  assertEquals(chunks.flatMap((c: any) => c.ids).length, 80);
+  assert(chunks[1].text.startsWith("## T1\n"), "numbering restarts per chunk");
+});
+
+Deno.test("model output: lenient JSON, invalid cards dropped, statuses", () => {
+  const raw = '<think>hmm</think>```json\n{"cards":[{"t":1,"q":"CM باز نمیشه","a":"دات نت ۴.۸ نصب کن",' +
+    '"c":"نصب","k":"cm dotnet","p":["P1"],"s":92,"ok":true},{"q":"x","a":"y"},' +
+    '{"q":"صفحه سیاهه","a":"CSP آپدیت","c":"؟؟","s":60}]}\n```';
+  const cards = learn.parseCards(raw)!;
+  assertEquals(cards.length, 2);
+  assertEquals([cards[0].c, cards[0].p, cards[0].ok, cards[1].c], ["نصب", ["P1"], true, "سایر"]);
+  assertEquals(learn.parseCards("not json"), null);
+  assertEquals(learn.parseCards('{"cards":[]}'), []);
+  assertEquals(learn.statusFor(cards[0], true), "approved");
+  assertEquals(learn.statusFor(cards[0], false), "pending");
+  assertEquals(learn.statusFor(cards[1], true), "pending");
+  assertEquals(learn.statusFor({ ...cards[1], s: 30 }, true), null);
+});
+
+Deno.test("Telegram Desktop export → inbox rows", () => {
+  const now = Date.UTC(2026, 11, 6);
+  const data = {
+    messages: [
+      { id: 1, type: "message", date_unixtime: String(now / 1000 - 3600), from_id: "user77", text: "سوال؟" },
+      {
+        id: 2,
+        type: "message",
+        date_unixtime: String(now / 1000 - 3500),
+        from_id: "user88",
+        reply_to_message_id: 1,
+        text: ["جواب با ", { type: "link", text: "https://x.y" }],
+        photo: "photos/p.jpg",
+      },
+      { id: 3, type: "service", date_unixtime: String(now / 1000), text: "" },
+      { id: 4, type: "message", date_unixtime: String(now / 1000), from_id: "user8000000001", text: "ربات" },
+      { id: 5, type: "message", date_unixtime: String(now / 1000), from_id: "user9", text: "/wordle" },
+      { id: 6, type: "message", date_unixtime: String(now / 1000 - 400 * 86400), from_id: "user9", text: "قدیمی" },
+    ],
+  };
+  const rows = admin.exportRows(data, now);
+  assertEquals(rows.map((r: any) => r.message_id), [1, 2]);
+  assertEquals([rows[1].reply_to, rows[1].body, rows[1].photo, rows[1].user_id], [1, "جواب با https://x.y", true, 88]);
+});

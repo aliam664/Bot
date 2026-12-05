@@ -1,5 +1,6 @@
 // Routes one Telegram update (called by uhm-wordle):
-//   0. AI assistant admin traffic ("ai:*" buttons, admins' private messages) → uhm-ai-assistant
+//   0. AI assistant traffic ("ai:*" buttons, admins' private messages incl. photos/files,
+//      /learn in groups) → uhm-ai-assistant
 //   1. dashboard traffic → uhm-admin-dashboard (which may hand it to uhm-wordchain-service)
 //   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses,
 //      then group questions to the bot (reply to the bot / tag) → uhm-ai-assistant
@@ -23,6 +24,8 @@ const NEXT = "uhm-dooz-gateway";
 const KEY_LIKE = /AIza[0-9A-Za-z_\-]{35}|gsk_[0-9A-Za-z]{40,}|sk-or-[0-9A-Za-z\-]{32,}/;
 const MENTION = new RegExp(`@${BOT_USERNAME}\\b`, "i");
 const DASHBOARD_COMMAND = commandRegex(["dashboard"]);
+/** "/learn …" (text or photo caption): an admin teaching the assistant's knowledge base. */
+const LEARN_COMMAND = new RegExp(`^/learn(?:@${BOT_USERNAME})?(?:\\s|$)`, "i");
 const ADMIN_COMMAND = commandRegex(["admin"]);
 /** "پین راهنما" / "پین بازی" — pin the guide. */
 const PIN_GUIDE = /^(پین\s+راهنما|پین\s+بازی)$/u;
@@ -65,15 +68,19 @@ export async function handleUpdate(u: any) {
     if (await askAssistant(u)) return;
     throw Error("ai assistant unavailable");
   }
-  if (isAdminPrivate(m) && typeof m.text === "string") {
+  if (isAdminPrivate(m) && (typeof m.text === "string" || m.photo || m.document)) {
     if (await askAssistant(u)) return;
     // Assistant down: a pasted key must still never reach the analytics logger.
-    if (KEY_LIKE.test(m.text)) {
+    if (typeof m.text === "string" && KEY_LIKE.test(m.text)) {
       try {
         await tg("deleteMessage", { chat_id: m.chat.id, message_id: m.message_id });
       } catch (_) { /* best effort */ }
       return;
     }
+  }
+
+  if (isGroupChat(m?.chat) && LEARN_COMMAND.test(String(m.text ?? m.caption ?? "").trim())) {
+    if (await askAssistant(u)) return;
   }
 
   // ── 1. Admin dashboard ───────────────────────────────────────────────────

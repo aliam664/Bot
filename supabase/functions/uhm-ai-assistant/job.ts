@@ -1,6 +1,10 @@
-// Cron job (uhm-ai-assistant-tick, only when uhm_ai_has_work()): a provider slot is free
-// again, so tag the people on the wait list in their groups.
+// Cron job (uhm-ai-assistant-tick, only when uhm_ai_has_work()):
+//   • a provider slot is free again → tag the people on the wait list in their groups;
+//   • the knowledge base is due (interval passed, assistant idle) → learn from the group's
+//     recent conversations, after the response (the run can take a minute or two).
+import { background } from "./background.ts";
 import { rpc, sendGroup } from "./clients.ts";
+import { runKnowledge } from "./kb_learn.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
 
@@ -11,6 +15,16 @@ export function backText(users: { user_id: number; name: string }[]) {
 }
 
 export async function runJob() {
+  const waiting = await notifyWaiting();
+  let knowledge = false;
+  if (await rpc("kb_is_due").catch(() => false)) {
+    knowledge = true;
+    await background(() => runKnowledge());
+  }
+  return { ...waiting, knowledge };
+}
+
+async function notifyWaiting() {
   const r = await rpc("wait_take", { p_max: 200 });
   if (!r?.available) return { notified: 0, messages: 0 };
   const groups = new Map<string, any[]>();

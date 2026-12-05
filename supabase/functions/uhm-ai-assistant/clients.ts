@@ -40,13 +40,20 @@ export async function tgQuiet(method: string, body: Record<string, any>): Promis
   }
 }
 
+/** Lets uhm-group-cleanup delete bot messages in a group after `keepMin` minutes. */
+export async function trackGroup(chat: number, sent: any, keepMin: number) {
+  if (Number(chat) >= 0) return;
+  for (const m of Array.isArray(sent) ? sent : [sent]) {
+    if (!m?.message_id) continue;
+    await cleanup.enqueue(Number(chat), m.message_id, m.date, "bot");
+    if (keepMin > 5) await cleanup.extend(Number(chat), m.message_id, keepMin);
+  }
+}
+
 /** Send a group message and let uhm-group-cleanup delete it after `keepMin` minutes. */
 export async function sendGroup(body: Record<string, any>, keepMin: number) {
   const sent = await tg("sendMessage", body);
-  if (sent?.message_id && Number(body.chat_id) < 0) {
-    await cleanup.enqueue(Number(body.chat_id), sent.message_id, sent.date, "bot");
-    if (keepMin > 5) await cleanup.extend(Number(body.chat_id), sent.message_id, keepMin);
-  }
+  await trackGroup(Number(body.chat_id), sent, keepMin);
   return sent;
 }
 

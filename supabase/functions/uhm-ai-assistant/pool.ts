@@ -18,8 +18,20 @@ import {
 import { cleanAnswer, esc, keyHint, redact } from "./text.ts";
 
 export type AskResult =
-  | { ok: true; text: string; provider: ProviderId; model: string }
+  | { ok: true; text: string; provider: ProviderId; model: string; tokens: number }
   | { ok: false; exhausted: boolean };
+
+export interface CompleteOptions {
+  maxTokens: number;
+  budgetMs: number;
+  callTimeoutMs: number;
+  attempts: number;
+  /** Raw model text (no answer clean-up / length cut) — for JSON output. */
+  raw?: boolean;
+  temperature?: number;
+  /** Try this provider's slots first (background work spares the members' fast slots). */
+  prefer?: string;
+}
 
 interface Candidate {
   key_id: number;
@@ -47,25 +59,40 @@ async function record(c: Candidate, outcome: Outcome, until?: string, reason?: s
   } catch (_) { /* logged by the client */ }
 }
 
-/** Answers one question with the pool. */
-export async function ask(question: string): Promise<AskResult> {
-  const deadline = Date.now() + ASK_BUDGET_MS;
-  const list: Candidate[] = (await rpc("candidates", { p_limit: MAX_ATTEMPTS + 2 })) || [];
-  const messages = buildMessages(question);
+const ANSWER: CompleteOptions = {
+  maxTokens: 900,
+  budgetMs: ASK_BUDGET_MS,
+  callTimeoutMs: CALL_TIMEOUT_MS,
+  attempts: MAX_ATTEMPTS,
+};
+
+/** Answers one question about the bot with the pool. */
+export function ask(question: string): Promise<AskResult> {
+  return complete(buildMessages(question));
+}
+
+/** Runs one chat with the best free slot, rotating past slots that are resting or failing. */
+export async function complete(messages: ChatMessage[], o: CompleteOptions = ANSWER): Promise<AskResult> {
+  const deadline = Date.now() + o.budgetMs;
+  const found: Candidate[] = (await rpc("candidates", { p_limit: o.attempts + 2 })) || [];
+  const list = o.prefer
+    ? [...found.filter((c) => c.provider === o.prefer), ...found.filter((c) => c.provider !== o.prefer)]
+    : found;
   let tried = 0;
   for (const c of list) {
-    if (tried >= MAX_ATTEMPTS || Date.now() > deadline) break;
+    if (tried >= o.attempts || Date.now() > deadline) break;
     const p = PROVIDERS[c.provider];
     if (!p) continue;
     tried++;
     const r = await callChat(p, c.secret, c.model, messages, {
-      maxTokens: 900,
-      timeoutMs: Math.min(CALL_TIMEOUT_MS, Math.max(2000, deadline - Date.now())),
+      maxTokens: o.maxTokens,
+      timeoutMs: Math.min(o.callTimeoutMs, Math.max(2000, deadline - Date.now())),
+      ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
     });
-    const text = r.ok ? cleanAnswer(r.text, MAX_ANSWER_CHARS) : "";
+    const text = !r.ok ? "" : o.raw ? r.text.trim() : cleanAnswer(r.text, MAX_ANSWER_CHARS);
     if (r.ok && text) {
       await record(c, "ok");
-      return { ok: true, text, provider: c.provider, model: c.model };
+      return { ok: true, text, provider: c.provider, model: c.model, tokens: r.tokens || 0 };
     }
     const v = r.ok
       ? {
