@@ -24,7 +24,7 @@ What `pull` does with a downloaded function:
     change has been ported into supabase/functions/; nothing is lost on either side.
 Slugs that end "in-sync" or "mirrored" are removed from tests/parity-pending.json.
 
-Environment: SUPABASE_ACCESS_TOKEN (required for check/pull/guard), SUPABASE_PROJECT_REF,
+Environment: SUPABASE_ACCESS_TOKEN or TOKEN_FILE (required for check/pull/guard), SUPABASE_PROJECT_REF,
 GITHUB_OUTPUT / GITHUB_STEP_SUMMARY (optional, set by GitHub Actions).
 """
 from __future__ import annotations
@@ -147,11 +147,21 @@ def apply_download(slug: str, functions_dir: pathlib.Path) -> str:
 
 
 # ----------------------------------------------------------------------------- Supabase access
+def load_token() -> str:
+    """SUPABASE_ACCESS_TOKEN, or the file written by the one-time device login (TOKEN_FILE)."""
+    token = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
+    path = os.environ.get("TOKEN_FILE", "")
+    if not token and path and os.path.exists(path):
+        token = pathlib.Path(path).read_text().strip()
+        os.environ["SUPABASE_ACCESS_TOKEN"] = token  # the Supabase CLI reads it from here
+    return token
+
+
 def api(method: str, path: str):
     import sync_from_supabase as s  # shared HTTP helper with retries
 
     if not s.TOKEN:
-        s.TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
+        s.TOKEN = load_token()
     if not s.TOKEN:
         raise RuntimeError("SUPABASE_ACCESS_TOKEN is not set")
     return s.api(method, path)
@@ -177,6 +187,7 @@ def download(slug: str, work: pathlib.Path) -> pathlib.Path:
     (work / "supabase").mkdir(parents=True, exist_ok=True)
     shutil.copy(CONFIG, work / "supabase" / "config.toml")
     out = work / "supabase" / "functions"
+    load_token()
     env = dict(os.environ)
     last = ""
     for extra in (["--use-api"], [], ["--legacy-bundle"]):

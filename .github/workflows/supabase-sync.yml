@@ -8,8 +8,9 @@
 # The database is not part of this automatic link. A manual run with scope "full" also
 # exports migrations, cron jobs, schema and reference data (never user data).
 #
-# Authentication: secrets.SUPABASE_ACCESS_TOKEN. For a one-off full run without the secret,
-# put `login_issue=<n>` in .github/supabase-sync-request (device login on that issue).
+# Authentication: secrets.SUPABASE_ACCESS_TOKEN. For a one-off run without the secret, put
+# `login_issue=<n>` (and optionally `scope=functions`) in .github/supabase-sync-request and push:
+# the runner posts a device-login link on that issue and waits for the verification code.
 name: Supabase → GitHub sync
 
 on:
@@ -50,7 +51,6 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       SUPABASE_PROJECT_REF: ewjvnqlqacljflvjbpbv
-      SCOPE: ${{ github.event_name == 'schedule' && 'functions' || inputs.scope || 'full' }}
       SKIP_SEED: ${{ inputs.skip_seed && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
@@ -58,13 +58,23 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
 
-      - name: Choose authentication mode
+      - name: Choose scope and authentication mode
         id: mode
         run: |
+          # scope: schedule → functions; manual → the chosen input; push → "scope=" line of the
+          # request file (default full).
+          case "${{ github.event_name }}" in
+            schedule) scope=functions ;;
+            workflow_dispatch) scope="${{ inputs.scope }}" ;;
+            *) scope=$(grep -oE '^scope=(functions|full)' .github/supabase-sync-request | cut -d= -f2 || true) ;;
+          esac
+          scope=${scope:-full}
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "SCOPE=$scope" >> "$GITHUB_ENV"
           issue=$(grep -oE '^login_issue=[0-9]+' .github/supabase-sync-request | cut -d= -f2 || true)
           if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
             echo "mode=secret" >> "$GITHUB_OUTPUT"
-          elif [ "$SCOPE" = "full" ] && [ -n "$issue" ]; then
+          elif [ "${{ github.event_name }}" != "schedule" ] && [ -n "$issue" ]; then
             echo "mode=login" >> "$GITHUB_OUTPUT"
             echo "issue=$issue" >> "$GITHUB_OUTPUT"
           else
@@ -74,11 +84,6 @@ jobs:
             # Scheduled runs stay quiet; manual runs show the hint as a warning.
             [ "${{ github.event_name }}" = "schedule" ] || echo "::warning title=No Supabase credentials::$msg"
           fi
-
-      - name: Anything changed on Supabase?
-        id: check
-        if: env.SCOPE == 'functions' && steps.mode.outputs.mode == 'secret'
-        run: python3 scripts/functions_sync.py check
 
       - name: One-time Supabase login (waits for verification code)
         if: steps.mode.outputs.mode == 'login'
@@ -92,6 +97,13 @@ jobs:
           python3 scripts/supabase_device_login.py
           echo "::add-mask::$(cat "$TOKEN_OUT")"
 
+      - name: Anything changed on Supabase?
+        id: check
+        if: env.SCOPE == 'functions' && steps.mode.outputs.mode != 'none'
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/sb_token
+        run: python3 scripts/functions_sync.py check
+
       - uses: supabase/setup-cli@v1
         if: (env.SCOPE == 'full' && steps.mode.outputs.mode != 'none') || steps.check.outputs.any == 'true'
         with:
@@ -100,6 +112,8 @@ jobs:
       - name: Pull changed Edge Functions
         id: pull
         if: steps.check.outputs.any == 'true'
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/sb_token
         run: python3 scripts/functions_sync.py pull ${{ steps.check.outputs.changed }}
 
       - name: Pull everything (full scope)

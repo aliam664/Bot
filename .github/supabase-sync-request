@@ -1,4 +1,6 @@
 Bump this file (any change) to re-run the Supabase sync workflow on this branch.
-To use the one-time device login (no GitHub secret), remove the leading "# " below:
-# login_issue=1
-requested_at=2026-12-04T22:30:00Z
+login_issue=<n>  → one-time device login on that issue (only needed without the SUPABASE_ACCESS_TOKEN secret)
+scope=functions  → only Edge Functions (no database); scope=full → also migrations, cron jobs, schema, seed
+login_issue=1
+scope=functions
+requested_at=2026-12-05T00:30:00Z
