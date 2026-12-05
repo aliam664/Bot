@@ -1,101 +1,123 @@
 [
   {
     "slug": "uhm-admin-dashboard",
-    "name": "UHM Private Admin Reporting",
-    "version": 5,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796248677101,
-    "updated_at": 1796254836672
-  },
-  {
-    "slug": "uhm-analytics-gateway",
-    "name": "UHM Analytics Gateway",
-    "version": 3,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796152167221,
-    "updated_at": 1796152167221
-  },
-  {
-    "slug": "uhm-dooz-gateway",
-    "name": "UHM Group Dooz",
-    "version": 7,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796153328890,
-    "updated_at": 1796297001505
-  },
-  {
-    "slug": "uhm-group-cleanup",
-    "name": "UHM Group Message Cleanup",
-    "version": 2,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796236298548,
-    "updated_at": 1796244367131
-  },
-  {
-    "slug": "uhm-group-fun",
-    "name": "UHM Group Fun Games",
-    "version": 13,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796225883241,
-    "updated_at": 1796324032832
-  },
-  {
-    "slug": "uhm-idle-cleanup",
-    "name": "UHM Personal Inactivity Cleanup",
-    "version": 1,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796254239280,
-    "updated_at": 1796254239280
-  },
-  {
-    "slug": "uhm-notification-worker",
-    "name": "UHM Reliable Notification Worker",
-    "version": 4,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796149564352,
-    "updated_at": 1796149564352
-  },
-  {
-    "slug": "uhm-rank-tags",
-    "name": "UHM Rank Tag Synchronizer",
-    "version": 3,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796247872920,
-    "updated_at": 1796248044833
-  },
-  {
-    "slug": "uhm-telegram-booking",
-    "name": "UHM Telegram Booking",
-    "version": 8,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796147296285,
-    "updated_at": 1796148613245
-  },
-  {
-    "slug": "uhm-wordchain-service",
-    "name": "UHM Word Chain and Medals",
-    "version": 8,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "created_at": 1796250208544,
-    "updated_at": 1796323736520
-  },
-  {
-    "slug": "uhm-wordle",
-    "name": "UHM Group Wordle",
+    "name": "uhm-admin-dashboard",
     "version": 6,
     "status": "ACTIVE",
     "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c3b1c2a2-0d3e-4c33-9db0-e2c4ff19786b_6/source/supabase/functions/uhm-admin-dashboard/index.ts",
+    "created_at": 1796248677101,
+    "updated_at": 1796471551568
+  },
+  {
+    "slug": "uhm-analytics-gateway",
+    "name": "uhm-analytics-gateway",
+    "version": 4,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_4c72bdb4-0f2c-4b6f-9644-c1a2785e8b1b_4/source/supabase/functions/uhm-analytics-gateway/index.ts",
+    "created_at": 1796152167221,
+    "updated_at": 1796471553703
+  },
+  {
+    "slug": "uhm-dooz-gateway",
+    "name": "uhm-dooz-gateway",
+    "version": 8,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_9aa98f23-9bc2-4604-a1dc-5545a6d4b5f9_8/source/supabase/functions/uhm-dooz-gateway/index.ts",
+    "created_at": 1796153328890,
+    "updated_at": 1796471555413
+  },
+  {
+    "slug": "uhm-group-cleanup",
+    "name": "uhm-group-cleanup",
+    "version": 3,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_3ac6ac30-6043-4bd3-a7e4-bd53b0d7122e_3/source/supabase/functions/uhm-group-cleanup/index.ts",
+    "created_at": 1796236298548,
+    "updated_at": 1796471556958
+  },
+  {
+    "slug": "uhm-group-fun",
+    "name": "uhm-group-fun",
+    "version": 14,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_14/source/supabase/functions/uhm-group-fun/index.ts",
+    "created_at": 1796225883241,
+    "updated_at": 1796471558896
+  },
+  {
+    "slug": "uhm-idle-cleanup",
+    "name": "uhm-idle-cleanup",
+    "version": 2,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_d8b983a6-bf06-425e-af23-382d8105a081_2/source/supabase/functions/uhm-idle-cleanup/index.ts",
+    "created_at": 1796254239280,
+    "updated_at": 1796471560663
+  },
+  {
+    "slug": "uhm-notification-worker",
+    "name": "uhm-notification-worker",
+    "version": 5,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b07ae43d-7b93-4a18-8fe8-d9cbb8f1c20e_5/source/supabase/functions/uhm-notification-worker/index.ts",
+    "created_at": 1796149564352,
+    "updated_at": 1796471562293
+  },
+  {
+    "slug": "uhm-rank-tags",
+    "name": "uhm-rank-tags",
+    "version": 4,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_826823ce-ebc5-4741-9947-e79958e56585_4/source/supabase/functions/uhm-rank-tags/index.ts",
+    "created_at": 1796247872920,
+    "updated_at": 1796471564084
+  },
+  {
+    "slug": "uhm-telegram-booking",
+    "name": "uhm-telegram-booking",
+    "version": 9,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_e6c279e1-777c-4515-a519-ff82b0a1a670_9/source/supabase/functions/uhm-telegram-booking/index.ts",
+    "created_at": 1796147296285,
+    "updated_at": 1796471565918
+  },
+  {
+    "slug": "uhm-wordchain-service",
+    "name": "uhm-wordchain-service",
+    "version": 9,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_2f5d8893-fe14-492d-94d8-350ce74f50b0_9/source/supabase/functions/uhm-wordchain-service/index.ts",
+    "created_at": 1796250208544,
+    "updated_at": 1796471567665
+  },
+  {
+    "slug": "uhm-wordle",
+    "name": "uhm-wordle",
+    "version": 7,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b1099054-feed-4502-8d53-c76e2220fb3e_7/source/supabase/functions/uhm-wordle/index.ts",
     "created_at": 1796419944662,
-    "updated_at": 1796427901937
+    "updated_at": 1796471569572
   }
 ]

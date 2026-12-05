@@ -1,52 +1,25 @@
-// Private admin reporting; accepts only the authenticated internal webhook chain.
-const env=n=>Deno.env.get(n)||'';
-const BASE=env('SUPABASE_URL'),KEY=env('SUPABASE_SERVICE_ROLE_KEY'),TOKEN=env('TELEGRAM_BOT_TOKEN'),SECRET=env('TELEGRAM_WEBHOOK_SECRET');
-const ADMINS=[...new Set((env('TELEGRAM_ADMIN_IDS')||env('TELEGRAM_ADMIN_ID')).split(',').map(x=>x.trim()).filter(x=>/^[1-9]\d*$/.test(x)))];
-const allowed=(u,c)=>c?.type==='private'&&u?.id&&!u.is_bot&&String(u.id)===String(c.id)&&ADMINS.includes(String(u.id));
-const PERSONAL_ID='7999822666';
-const personal=(u,c)=>c?.type==='private'&&u?.id&&!u.is_bot&&String(u.id)===PERSONAL_ID&&String(c.id)===PERSONAL_ID;
-const group=c=>c&&['group','supergroup'].includes(c.type)&&Number(c.id)<0;
-const validChat=x=>/^-\d{1,16}$/.test(String(x))&&Number.isSafeInteger(Number(x))?Number(x):null;
-const validId=x=>/^[1-9]\d{0,15}$/.test(String(x))&&Number.isSafeInteger(Number(x))?Number(x):null;
-const page=x=>/^\d{1,4}$/.test(String(x))?Math.min(9999,Number(x)):0;
-const clean=(x,n=150)=>String(x??'').replace(/[\r\n]+/g,' ').slice(0,n);
-const fmt=x=>x?new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(x)):'—';
-const b=(text,callback_data)=>({text,callback_data}),k=inline_keyboard=>({inline_keyboard});
-async function rpc(n,body={}){const r=await fetch(`${BASE}/rest/v1/rpc/uhm_dash_${n}`,{method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${KEY}`,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error('dashboard database '+r.status);return r.json()}
-async function idleRpc(n,body={}){const r=await fetch(`${BASE}/rest/v1/rpc/uhm_idle_${n}`,{method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${KEY}`,'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error('personal cleanup database '+r.status);return r.json()}
-async function tg(method,body){const r=await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok||!j.ok)throw Error('telegram '+r.status);return j.result}
-const send=(chat_id,text,rows)=>tg('sendMessage',{chat_id,text,reply_markup:k(rows)});
-const menu=[[b('👥 آمار و پیام‌های گروه‌ها','ad:groups:0')],[b('📊 آمار و پیام‌های ربات','as:menu')]];
-async function home(chat){return send(chat,'🛡 UHM | پنل گزارش مدیران\n━━━━━━━━━━━━\n\n👥 آمار و پیام‌های گروه و اطلاعات کاربران\n📊 آمار کاربران و پیام‌های خصوصی ربات\n\n🔒 دسترسی فقط برای ادمین‌های تعریف‌شدهٔ ربات است. اطلاعات گروه از زمان فعال‌سازی ثبت می‌شود و پس از ۹۰ روز حذف می‌شود. متن و کپشن دریافت‌شده، حتی پس از حذف از تلگرام، در این دوره باقی می‌مانند.',String(chat)===PERSONAL_ID?[...menu,[b('🧹 پاک‌کردن پیام‌های من','ad:mine:list:0')]]:menu)}
-async function groups(chat,p){const all=await rpc('groups'),items=all.slice(p*8,p*8+8);const rows=items.map(g=>[b(`${clean(g.title,35)||'گروه'} · ${g.messages} پیام`,`ad:g:${g.chat_id}`)]);const nav=[];if(p>0)nav.push(b('◀️ قبلی',`ad:groups:${p-1}`));if(all.length>(p+1)*8)nav.push(b('بعدی ▶️',`ad:groups:${p+1}`));if(nav.length)rows.push(nav);rows.push([b('🏠 پنل', 'ad:home')]);return send(chat,`👥 گروه‌ها | صفحه ${p+1}\n\n${items.length?'گروه موردنظر را انتخاب کن.':'هنوز پیامی از گروه ثبت نشده است.'}\n\nفقط گروه‌هایی نمایش داده می‌شوند که ربات پیامشان را دریافت کرده است.`,rows)}
-async function groupView(chat,id){const g=await rpc('group',{p_chat:id});const top=g.top_users||[],leaders=g.leaderboard||[];const lines=leaders.slice(0,3).map((x,i)=>`${['🥇','🥈','🥉'][i]} ${clean(x.name,60)} · ${x.total}`).join('\n');const rows=[[b('💬 پیام‌های گروه',`ad:m:${id}:0`)]];for(const x of top)rows.push([b(`👤 ${clean(x.name,35)} · ${x.messages} پیام`,`ad:u:${id}:${x.user_id}:0`)]);rows.push([b('👥 گروه‌ها','ad:groups:0'),b('🏠 پنل','ad:home')]);return send(chat,`📍 ${clean(g.title,100)}\n━━━━━━━━━━━━\n\n💬 پیام‌ها: ${g.total}\n🕒 پیام ۲۴ ساعت: ${g.messages_24h} | ۷ روز: ${g.messages_7d}\n👤 فعال ۲۴ ساعت: ${g.active_24h} | ۷ روز: ${g.active_7d}\n👥 کاربران ثبت‌شده: ${g.participants}\n\n🏆 برترین امتیازها\n${lines||'هنوز امتیازی ثبت نشده.'}\n\nپراستفاده‌ترین کاربران را از دکمه‌ها ببین. آمار پیام فقط مربوط به داده‌های نگهداری‌شده است.`,rows)}
-async function messages(chat,id,user,p){const list=await rpc('messages',{p_chat:id,p_user:user,p_offset:p*5,p_limit:6}),shown=list.slice(0,5),rows=[];const desc=shown.map((m,i)=>`${i+1}. ${clean(m.user_name,50)} · ${fmt(m.sent_at)}\n${clean(m.message_text,180)||'['+clean(m.message_type,20)+']'}`).join('\n\n');for(let i=0;i<shown.length;i++){const m=shown[i];rows.push([b(`🔎 پیام ${i+1}`,`ad:msg:${id}:${m.update_id}`),...(m.user_id?[b('👤 کاربر',`ad:u:${id}:${m.user_id}:0`)]:[])]);}const nav=[];if(p>0)nav.push(b('◀️ جدیدتر',`ad:${user?'um':'m'}:${id}:${user?user+':':''}${p-1}`));if(list.length>5)nav.push(b('قدیمی‌تر ▶️',`ad:${user?'um':'m'}:${id}:${user?user+':':''}${p+1}`));if(nav.length)rows.push(nav);rows.push([b('↩️ گروه',`ad:g:${id}`),b('🏠 پنل','ad:home')]);return send(chat,`💬 پیام‌های ${user?'کاربر':'گروه'} | صفحه ${p+1}\n━━━━━━━━━━━━\n\n${desc||'پیامی در این بخش پیدا نشد.'}`,rows)}
-async function userView(chat,id,user){const u=await rpc('user',{p_chat:id,p_user:user});const rows=[[b('💬 پیام‌های این کاربر در گروه',`ad:um:${id}:${user}:0`)]];if(u.bot_user)rows.push([b('🤖 پروندهٔ کاربر در ربات',`as:user:${user}:0`)]);rows.push([b('↩️ گروه',`ad:g:${id}`),b('🏠 پنل','ad:home')]);return send(chat,`👤 پروندهٔ کاربر\n━━━━━━━━━━━━\n${clean(u.name,80)}${u.username?' | @'+clean(u.username,64):''}\nشناسه: ${user}\n\n💬 پیام‌های گروه: ${u.messages}\n۲۴ ساعت: ${u.messages_24h} | ۷ روز: ${u.messages_7d}\nاولین پیام موجود: ${fmt(u.first_seen)}\nآخرین پیام موجود: ${fmt(u.last_seen)}\n\n🤖 پیام‌های ثبت‌شده در ربات: ${u.bot_user?u.bot_messages:'کاربر در آمار ربات ثبت نشده'}${u.bot_user?'\nآخرین فعالیت در ربات: '+fmt(u.bot_last_seen):''}`,rows)}
-async function messageView(chat,id,update){const m=await rpc('message',{p_chat:id,p_update:update});if(!m)return send(chat,'این پیام دیگر موجود نیست.',[[b('↩️ گروه',`ad:g:${id}`)]]);const rows=[];if(m.user_id)rows.push([b('👤 پروندهٔ کاربر',`ad:u:${id}:${m.user_id}:0`)]);rows.push([b('💬 پیام‌ها',`ad:m:${id}:0`),b('↩️ گروه',`ad:g:${id}`)]);return send(chat,`💬 جزئیات پیام\n━━━━━━━━━━━━\n👤 ${clean(m.user_name,80)}${m.username?' | @'+clean(m.username,64):''}\n🕒 ${fmt(m.sent_at)}\nنوع: ${clean(m.message_type,30)}\n\n${String(m.message_text||'متن یا کپشنی ندارد.').slice(0,3000)}`,rows)}
-async function callback(q){const chat=q.message?.chat;if(!allowed(q.from,chat)){try{await tg('answerCallbackQuery',{callback_query_id:q.id,text:'دسترسی مجاز نیست.',show_alert:true})}catch(_){}return}await tg('answerCallbackQuery',{callback_query_id:q.id});const parts=String(q.data||'').split(':'),act=parts[1],cid=chat.id;if(act==='home')return home(cid);if(act==='groups')return groups(cid,page(parts[2]));const g=validChat(parts[2]);if(!g)return send(cid,'شناسهٔ گروه نامعتبر است.',menu);if(act==='g')return groupView(cid,g);if(act==='m')return messages(cid,g,null,page(parts[3]));if(act==='u'){const user=validId(parts[3]);if(user)return userView(cid,g,user)}if(act==='um'){const user=validId(parts[3]);if(user)return messages(cid,g,user,page(parts[4]))}if(act==='msg'){const id=validId(parts[3]);if(id)return messageView(cid,g,id)}return send(cid,'درخواست نامعتبر است.',menu)}
+// uhm-admin-dashboard — private admin reporting (called by uhm-group-fun).
+//
+// Accepts only the authenticated internal webhook chain. Handles:
+//   • recording group messages for the reports (uhm_dash_record)
+//   • forwarding word-chain / medals / race traffic to uhm-wordchain-service
+//   • "ad:*" callbacks: group reports for admins, "delete my messages" for the owner
+//   • /dashboard and /admin in private chat
+import { ADMIN_IDS, BOT_TOKEN, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
+import { errorResponse, guard, WEBHOOK_HEADER } from "../_shared/http.ts";
+import { handleUpdate } from "./router.ts";
 
-async function personalHome(chat){return send(chat,'🧹 پنل شخصی پیام‌های من\n━━━━━━━━━━━━\n\nبرای حذف پیام‌ها، گروه را انتخاب و درخواست را تأیید کن. فقط پیام‌های خودت که ربات ثبت کرده و تلگرام اجازهٔ حذفشان را می‌دهد در صف قرار می‌گیرند.',[[b('🧹 پاک‌کردن پیام‌های من','ad:mine:list:0')]])}
-async function personalGroups(chat,p){const all=await idleRpc('manual_groups',{p_user:Number(PERSONAL_ID)}),list=all.slice(p*8,p*8+8),rows=list.map(g=>[b(`🗑 ${clean(g.title,32)||'گروه'} · ${g.pending}`,`ad:mine:pick:${g.chat_id}:${p}`)]),nav=[];if(p>0)nav.push(b('◀️ قبلی',`ad:mine:list:${p-1}`));if(all.length>(p+1)*8)nav.push(b('بعدی ▶️',`ad:mine:list:${p+1}`));if(nav.length)rows.push(nav);return send(chat,`🧹 پاک‌کردن پیام‌های من | صفحه ${p+1}\n━━━━━━━━━━━━\n\n${list.length?'گروه را انتخاب کن. عدد کنار هر گروه، تعداد پیام‌های ثبت‌شده در انتظار حذف است.':'پیام قابل‌صف‌بندی در گروه‌های ثبت‌شده پیدا نشد.'}\n\n⏱ فقط پیام‌های ثبت‌شده در بازهٔ حدود ۴۷ ساعت اخیر بررسی می‌شوند.`,rows)}
-async function personalCallback(q){const chat=q.message?.chat;if(!personal(q.from,chat)){try{await tg('answerCallbackQuery',{callback_query_id:q.id,text:'این بخش فقط برای صاحب حساب است.',show_alert:true})}catch(_){}return}const parts=String(q.data||'').split(':'),act=parts[2],cid=chat.id;
- if(act==='list'){await tg('answerCallbackQuery',{callback_query_id:q.id});return personalGroups(cid,page(parts[3]))}
- if(act==='pick'){const groupId=validChat(parts[3]),p=page(parts[4]);if(!groupId){await tg('answerCallbackQuery',{callback_query_id:q.id,text:'گروه نامعتبر است.',show_alert:true});return}const r=await idleRpc('manual_preview',{p_user:Number(PERSONAL_ID),p_chat:groupId});if(r.error){await tg('answerCallbackQuery',{callback_query_id:q.id,text:r.error==='empty'?'پیام قابل‌حذفی برای این گروه پیدا نشد.':'این گروه در دسترس نیست.',show_alert:true});return}await tg('answerCallbackQuery',{callback_query_id:q.id});return send(cid,`⚠️ تأیید حذف پیام‌های من\n━━━━━━━━━━━━\n\n👥 گروه: ${clean(r.title,100)}\n🗑 حداکثر ${r.count} پیام ثبت‌شده از خودت در صف حذف فوری قرار می‌گیرد.\n\nحذف تلگرام برگشت‌پذیر نیست. پیام‌های تازه‌تر از زمان این انتخاب شامل نمی‌شوند. موفقیت به مجوز ربات و محدودیت تلگرام بستگی دارد. نسخهٔ ثبت‌شده در داشبورد طبق تنظیم قبلی تا ۹۰ روز می‌ماند.\n\nاین تأیید تا ۵ دقیقه معتبر است.`,[[b('✅ تأیید حذف',`ad:mine:confirm:${r.id}`)],[b('↩️ انصراف',`ad:mine:list:${p}`)]])}
- if(act==='confirm'){const id=String(parts[3]||'');if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)){await tg('answerCallbackQuery',{callback_query_id:q.id,text:'درخواست نامعتبر است.',show_alert:true});return}const r=await idleRpc('manual_confirm',{p_user:Number(PERSONAL_ID),p_request:id});if(r.error){await tg('answerCallbackQuery',{callback_query_id:q.id,text:r.error==='expired'?'فرصت تأیید تمام شد؛ گروه را دوباره انتخاب کن.':'امکان ثبت درخواست نیست.',show_alert:true});return}await tg('answerCallbackQuery',{callback_query_id:q.id,text:r.already?'این درخواست قبلاً ثبت شده.':'درخواست ثبت شد.'});return send(cid,`🧹 درخواست حذف ثبت شد\n\n${r.count} پیام از انتخابت در صف حذف قرار گرفت. حذف به‌تدریج و فقط با مجوز ربات انجام می‌شود؛ این عدد به معنی حذف موفق همهٔ پیام‌ها نیست.`,[[b('↩️ گروه‌ها','ad:mine:list:0')]])}
- await tg('answerCallbackQuery',{callback_query_id:q.id,text:'درخواست نامعتبر است.',show_alert:true});
-}
-Deno.serve(async req=>{
- if(req.method!=='POST')return new Response('Method not allowed',{status:405});
- if(!BASE||!KEY||!TOKEN||!SECRET||!ADMINS.length)return new Response('Not configured',{status:503});
- if(req.headers.get('x-telegram-bot-api-secret-token')!==SECRET)return new Response('Unauthorized',{status:401});
- try{const u=await req.json(),m=u.message,q=u.callback_query;
-  if(group(m?.chat)&&Number.isSafeInteger(u.update_id)&&Number.isSafeInteger(m.message_id)){try{await rpc('record',{p_update_id:u.update_id,p_message:m})}catch(e){console.error('group analytics record failed',String(e))}}
-  const chainCommand=group(m?.chat)&&/^\/(?:chain|medals)(?:@UHM009_BOT)?(?:\s|$)/i.test(String(m.text||''));
-  const chainCandidate=chainCommand||(group(m?.chat)&&m?.from?.id&&!m.from.is_bot&&typeof m.text==='string'&&((Number.isSafeInteger(m?.reply_to_message?.message_id)&&!m.text.startsWith('/'))||/^\s*بات[ \t]+[^\s]+\s*$/u.test(m.text)));
-  if(chainCandidate){try{const cr=await fetch(`${BASE}/functions/v1/uhm-wordchain-service`,{method:'POST',headers:{'Content-Type':'application/json','x-telegram-bot-api-secret-token':SECRET},body:JSON.stringify(u)});if(!cr.ok)throw Error('wordchain service unavailable');if((await cr.json()).handled)return Response.json({handled:true})}catch(e){console.error('wordchain forwarding failed',String(e));if(chainCommand)throw e}}
-  if(q?.data?.startsWith('ad:mine:')){await personalCallback(q);return Response.json({handled:true})}
-  if(q?.data?.startsWith('ad:race:')){const cr=await fetch(`${BASE}/functions/v1/uhm-wordchain-service`,{method:'POST',headers:{'Content-Type':'application/json','x-telegram-bot-api-secret-token':SECRET},body:JSON.stringify(u)});if(!cr.ok)throw Error('race callback forwarding failed');return Response.json({handled:!!(await cr.json()).handled})}
-  if(q?.data?.startsWith('ad:')){await callback(q);return Response.json({handled:true})}
-  if(m?.chat?.type==='private'&&/^\/dashboard(?:@UHM009_BOT)?(?:\s|$)/i.test(String(m.text||''))){if(allowed(m.from,m.chat))await home(m.chat.id);else if(personal(m.from,m.chat))await personalHome(m.chat.id);else await tg('sendMessage',{chat_id:m.chat.id,text:'دسترسی مجاز نیست.'});return Response.json({handled:true})}
-  if(m?.chat?.type==='private'&&allowed(m.from,m.chat)&&/^\/admin(?:@UHM009_BOT)?(?:\s|$)/i.test(String(m.text||''))){await send(m.chat.id,'📊 برای دیدن گزارش کاربران و گروه‌ها:',[[b('🛡 پنل گزارش مدیران','ad:home')]])}
-  return Response.json({handled:false})
- }catch(e){console.error('admin dashboard error',String(e));return new Response('Error',{status:500})}
+Deno.serve(async (req) => {
+  const denied = guard(req, {
+    required: [SUPABASE_URL, SERVICE_ROLE_KEY, BOT_TOKEN, WEBHOOK_SECRET, ADMIN_IDS.length],
+    header: WEBHOOK_HEADER,
+    secret: WEBHOOK_SECRET,
+  });
+  if (denied) return denied;
+  try {
+    return Response.json(await handleUpdate(await req.json()));
+  } catch (e) {
+    console.error("admin dashboard error", String(e));
+    return errorResponse();
+  }
 });
