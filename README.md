@@ -49,7 +49,8 @@
 │   ├── SYNC.md                       ← اتصال دوطرفه‌ی گیت‌هاب ⇄ Supabase
 │   ├── ARCHITECTURE.md               ← نقشه‌ی کامل کد، مسیر آپدیت‌ها، کتابخانه‌ی مشترک
 │   ├── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
-│   └── QUIZ_BANK.md                  ← بانک سوال کوییز: ۸ موضوع × ۳ سطح، افزودن سوال، مجوز OpenTDB
+│   ├── QUIZ_BANK.md                  ← بانک سوال کوییز: ۸ موضوع × ۳ سطح، افزودن سوال، مجوز OpenTDB
+│   └── AI_ASSISTANT.md               ← دستیار هوشمند: مخزن کلید چندسرویسه، پنل /ai، سقف‌ها، صف انتظار
 ├── content/quiz/                     ← ✏️ سوال‌های کوییز به‌صورت JSON (۸ فایل، ۷۳۶ سوال)
 ├── scripts/
 │   ├── new_function.ts               ← ساخت تابع جدید با ساختار استاندارد + تست (deno task new-function)
@@ -129,6 +130,7 @@ flowchart TD
     WD -->|بقیه‌ی آپدیت‌ها| FUN["uhm-group-fun<br/>بازی‌های گروهی، دوئل، راهنما"]
     FUN -->|"پیام‌های گروه و /admin"| DASH["uhm-admin-dashboard<br/>آمار گروه و پنل ادمین"]
     DASH -->|"کلمه‌زنجیره / مسابقه‌ی سرعت"| WC["uhm-wordchain-service"]
+    FUN -->|"ریپلای/تگ ربات، پی‌وی ادمین، ai:*"| AI["uhm-ai-assistant<br/>دستیار هوشمند"]
     FUN -->|بقیه| DOOZ["uhm-dooz-gateway<br/>دوز + ELO"]
     DOOZ -->|بقیه| AN["uhm-analytics-gateway<br/>ثبت آمار کاربران"]
     AN -->|بقیه| BK["uhm-telegram-booking<br/>نوبت‌دهی، /start، پنل ادمین"]
@@ -140,6 +142,7 @@ flowchart TD
       C4["هر دقیقه"] --> NW["uhm-notification-worker"]
       C4 --> GC["uhm-group-cleanup"]
       C4 --> RT["uhm-rank-tags"]
+      C5["هر دقیقه (اگر uhm_ai_has_work)"] --> AI
     end
 ```
 
@@ -158,7 +161,7 @@ flowchart TD
 
 ---
 
-## ⚡ Edge Functionها (۱۱ سرویس)
+## ⚡ Edge Functionها (۱۲ سرویس)
 
 > «حجم» = اندازه‌ی کد Deploy‌شده (`supabase/live/functions/`). سورس مرتب‌شده‌ی هر تابع در `supabase/functions/<slug>/` است؛ فهرست ماژول‌ها در [ساختار کد](#-ساختار-کد-تستها-و-افزودن-قابلیت).
 
@@ -166,6 +169,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | `uhm-wordle` | UHM Group Wordle | v6 | 64 KB | **وبهوک جلویی**؛ Wordle گروهی ۳ تا ۹ حرفی، «کلمه‌ی من» در پیوی، راهنمای پین‌شده‌ی v3، **ضدتقلب** (اخطار/محرومیت/اعتراض)، تنظیم وبهوک/دستورات | Telegram + کرون ۵ ثانیه‌ای |
 | `uhm-group-fun` | UHM Group Fun Games | v13 | 69 KB | بازی‌های گروهی (`/quiz` `/word` `/either` `/number`)، لیگ هفتگی، چالش روزانه، دوئل ۱به۱ با شرط امتیاز، راهنما | از `uhm-wordle` |
+| `uhm-ai-assistant` | UHM AI Assistant | جدید | 75 KB | دستیار هوشمند: جواب سوال‌های اعضا درباره‌ی ربات با مخزن کلید رایگان (Gemini، Groq، OpenRouter، Cloudflare)، پنل `/ai` برای ادمین‌ها، صف انتظار و تگ — [جزئیات](docs/AI_ASSISTANT.md) | از `uhm-group-fun` + کرون |
 | `uhm-admin-dashboard` | UHM Private Admin Reporting | v5 | 16 KB | ثبت فعالیت گروه‌ها و گزارش خصوصی ادمین؛ ارسال درخواست‌های کلمه‌زنجیره به سرویس مربوط | از `uhm-group-fun` |
 | `uhm-wordchain-service` | UHM Word Chain and Medals | v8 | 40 KB | کلمه‌زنجیره و مسابقه‌ی سرعت (`/chain`)، مدال‌ها، انتشار نتایج | از داشبورد + کرون |
 | `uhm-dooz-gateway` | UHM Group Dooz | v7 | 20 KB | دوز (XO) گروهی با ریتینگ ELO | از `uhm-group-fun` |
@@ -193,9 +197,10 @@ flowchart TD
 | `/score` | لیگ هفتگی |
 | `/daily` | چالش روزانه |
 | `/medals` | مدال‌ها |
+| ریپلای روی پیام ربات / تگ `@UHM009_BOT` | 🤖 دستیار هوشمند: جواب سوال درباره‌ی بازی‌ها و دستورها (هر نفر ۵ و هر گروه ۴۰ سوال در روز) — [جزئیات](docs/AI_ASSISTANT.md) |
 | `/guide` ، `/help` ، `/pin` | راهنما و پین کردن آن («پین راهنما»، «راهنمای بازی») |
 
-**پیوی ربات:** `/start` (درخواست نوبت، نوبت‌های من، بررسی عضویت در کانال اجباری `@UhmChannel009`)، `/admin` (پنل ادمین‌ها).
+**پیوی ربات:** `/start` (درخواست نوبت، نوبت‌های من، بررسی عضویت در کانال اجباری `@UhmChannel009`)، `/admin` (پنل ادمین‌ها)، `/ai` یا دکمه‌ی «🤖 دستیار هوشمند و کلیدهای API» زیر `/admin` (پنل دستیار هوشمند برای ادمین‌ها: افزودن کلید، وضعیت کلیدها، راهنمای گرفتن کلید، سقف‌ها).
 
 ---
 
@@ -219,6 +224,7 @@ flowchart TD
 | کلمه‌زنجیره | `uhm_chain_dictionary`, `uhm_chain_dictionary_import`, `uhm_chain_rounds`, `uhm_chain_turns`, `uhm_chain_cleanup_messages` |
 | مسابقه‌ی سرعت | `uhm_race_matches`, `uhm_race_players`, `uhm_race_stages`, `uhm_race_messages`, `uhm_race_feedback` |
 | پاک‌سازی | `uhm_group_cleanup`, `uhm_idle_groups`, `uhm_idle_users`, `uhm_idle_messages`, `uhm_idle_manual_requests`, `uhm_idle_manual_items` |
+| دستیار هوشمند | `uhm_ai_settings`, `uhm_ai_keys` (کلید فقط در Vault), `uhm_ai_models`, `uhm_ai_usage`, `uhm_ai_last_ask`, `uhm_ai_cache`, `uhm_ai_waitlist`, `uhm_ai_sessions` |
 
 ### داده‌های مرجع (`supabase/seed/`)
 
@@ -257,6 +263,8 @@ flowchart TD
 | `uhm-speed-race-log-retention` | `15 4 * * *` | پاک کردن لاگ کرون tick (> ۲ روز) |
 | `uhm-idle-cleanup-retention` | `25 4 * * *` | پاک‌سازی لاگ و صف پاک‌سازی شخصی |
 | `uhm-idle-manual-retention` | `35 4 * * *` | حذف درخواست‌های پاک‌سازی دستی (> ۷ روز) |
+| `uhm-ai-assistant-tick` | هر دقیقه | POST به `uhm-ai-assistant` فقط وقتی کسی در صف انتظار است و کلیدی آزاد شده (`uhm_ai_has_work()`) |
+| `uhm-ai-assistant-maintain` | `50 4 * * *` | نگهداری دستیار: حافظه‌ی جواب (> ۱۴ روز)، شمارنده‌ها، صف قدیمی |
 
 متن کامل: `supabase/snapshots/cron_jobs.sql` (Secretها در زمان اجرا از Vault خوانده می‌شوند).
 
@@ -277,7 +285,7 @@ flowchart TD
 
 ---
 
-## 🧾 Migrationها (۷۳ مورد)
+## 🧾 Migrationها (۷۵ مورد)
 
 همه‌ی فایل‌ها متن **دقیق** ثبت‌شده در `supabase_migrations.schema_migrations` هستند، به‌جز ۸ Migration لانچر که فقط جانگهدار دارند.
 
@@ -298,6 +306,7 @@ flowchart TD
 | درگیرسازی، دوئل، راهنما | `uhm_engagement_core_and_fun_v1`, `uhm_engagement_dooz_race_spark_v1`, `uhm_duel_rooms_and_pinned_guides_v1`, `uhm_duel_rpcs_and_guides_v1`, `uhm_auto_register_game_groups_guide_v1` |
 | Wordle | `uhm_wordle_schema`, `uhm_wordle_engine`, `uhm_wordle_display_fix`, `uhm_wordle_words`, `uhm_wordle_front` |
 | کوییز موضوعی (۵ دسامبر ۲۰۲۶) | `uhm_quiz_topics_functions`, `uhm_quiz_topics_data`, `uhm_quiz_topics_grants` — [جزئیات](docs/QUIZ_BANK.md) |
+| دستیار هوشمند | `uhm_ai_assistant`, `uhm_ai_assistant_cron` — [جزئیات](docs/AI_ASSISTANT.md) |
 
 </details>
 

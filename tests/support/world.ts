@@ -25,7 +25,7 @@ export function installEnv() {
 export type Reply =
   | undefined
   | unknown
-  | { __status: number; __body?: unknown; __text?: string };
+  | { __status: number; __body?: unknown; __text?: string; __headers?: Record<string, string> };
 
 export type DbResponder = (
   key: string,
@@ -51,6 +51,8 @@ export interface Scenario {
   tg?: Record<string, unknown | ((body: any, n: number) => unknown)>;
   /** Responses of other Edge Functions keyed by slug. */
   fn?: Record<string, unknown>;
+  /** Responses of external HTTP APIs keyed by host name (e.g. AI providers). */
+  http?: Record<string, unknown | ((body: any, url: URL, headers: Record<string, string>) => unknown)>;
   /** Fixed wall clock for this scenario (ISO). */
   now?: string;
   seed?: number;
@@ -95,10 +97,10 @@ class FakeDate extends RealDate {
   }
 }
 
-function jsonResponse(value: unknown, status = 200) {
+function jsonResponse(value: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(value === undefined ? "" : JSON.stringify(value), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...extra },
   });
 }
 
@@ -106,9 +108,9 @@ function materialize(reply: any, fallback: () => Response): Response {
   if (reply === undefined) return fallback();
   if (reply && typeof reply === "object" && "__status" in reply) {
     if ("__text" in reply) {
-      return new Response(reply.__text, { status: reply.__status });
+      return new Response(reply.__text, { status: reply.__status, headers: reply.__headers });
     }
-    return jsonResponse(reply.__body ?? null, reply.__status);
+    return jsonResponse(reply.__body ?? null, reply.__status, reply.__headers);
   }
   return jsonResponse(reply);
 }
@@ -180,6 +182,13 @@ async function fakeFetch(input: any, init: RequestInit = {}): Promise<Response> 
     const entry = s.db?.[key];
     const reply = typeof entry === "function" ? (entry as any)(body, url) : entry;
     return materialize(reply, () => jsonResponse(null));
+  }
+
+  const ext = s.http?.[url.hostname];
+  if (ext !== undefined) {
+    const reply = typeof ext === "function" ? (ext as any)(body, url, headerRecord(init.headers)) : ext;
+    if (reply instanceof Error) throw reply;
+    return materialize(reply, () => jsonResponse(null, 404));
   }
 
   throw new Error("unexpected fetch " + url);
