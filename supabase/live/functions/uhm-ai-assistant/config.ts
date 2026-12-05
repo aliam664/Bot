@@ -5,7 +5,7 @@ import { ADMIN_IDS, BOT_TOKEN } from "../_shared/env.ts";
 export const BOT_ID = Number(BOT_TOKEN.split(":")[0]) || 0;
 
 /** Bump when knowledge.ts changes so cached answers are not reused. */
-export const KNOWLEDGE_VERSION = 2;
+export const KNOWLEDGE_VERSION = 3;
 
 /** Time budget for one question (all provider attempts together). */
 export const ASK_BUDGET_MS = 25_000;

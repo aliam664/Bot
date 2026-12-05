@@ -8,7 +8,7 @@
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { ADMIN_IDS } from "../_shared/env.ts";
 import { answerCallback, notifyAdmins, rpc, tgQuiet } from "./clients.ts";
-import { type Photo, photoOf, textOf } from "./kb.ts";
+import { isNonSolution, NOT_A_SOLUTION, type Photo, photoOf, textOf } from "./kb.ts";
 import { cardView } from "./kb_admin.ts";
 import { saveCard } from "./kb_learn.ts";
 
@@ -57,6 +57,7 @@ export async function learnInGroup(m: any) {
   }
   if (!solution && photos.length) solution = "عکس زیر رو ببین 👇";
   if (!solution) return dm({ text: HELP });
+  if (!photos.length && isNonSolution(solution)) return dm({ text: NOT_A_SOLUTION });
 
   const saved = await saveCard({
     chat: m.chat.id,

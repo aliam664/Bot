@@ -6,20 +6,8 @@ import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
 import { notifyAdmins, rpc, sendGroup, tgQuiet } from "./clients.ts";
 import { ANSWER_KEEP_MIN, BOT_ID, isAdminUser, KNOWLEDGE_VERSION, MAX_QUESTION_CHARS } from "./config.ts";
-import {
-  buildKbMessages,
-  type Card,
-  CARDS_PER_ANSWER,
-  DONT_KNOW,
-  isDirect,
-  isNoAnswer,
-  isRelevant,
-  kbWords,
-  scoreCards,
-  type ScoredCard,
-  takeRefs,
-  topicOf,
-} from "./kb.ts";
+import { buildKbMessages, type Card, DONT_KNOW, isNoAnswer, takeRefs, topicOf } from "./kb.ts";
+import { findCards, type Found, wordSearch } from "./kb_find.ts";
 import { sendPhotos } from "./media.ts";
 import { ask, complete } from "./pool.ts";
 import { faNum, normalizeQuestion, sha256Hex, tehranTime } from "./text.ts";
@@ -111,11 +99,15 @@ async function deliver(m: any, text: string, used: Card[], scope: string) {
   await rpc("note", { p_what: scope }).catch(() => null);
 }
 
-/** A model answer that may cite cards as [[n]]. */
-function fromCards(m: any, raw: string, cards: ScoredCard[], scope: string) {
-  const r = takeRefs(raw, cards.length);
-  if (!r.text) return dontKnow(m, "");
-  return deliver(m, r.text, r.used.map((i) => cards[i]), scope);
+/** Cached answer: plain text, or {t, ids} for an answer built from cards. */
+export function readCached(raw: string): { text: string; ids: number[] } {
+  if (raw.startsWith('{"t":')) {
+    try {
+      const v = JSON.parse(raw);
+      return { text: String(v.t || ""), ids: Array.isArray(v.ids) ? v.ids.map(Number).filter(Boolean) : [] };
+    } catch (_) { /* plain text */ }
+  }
+  return { text: raw, ids: [] };
 }
 
 /** Honest "not yet": the question goes to the admins' list of things to teach. */
@@ -138,30 +130,33 @@ export async function answerGroup(m: any, question: string) {
     return say(m, `سوالت خیلی طولانیه؛ لطفاً کوتاه‌تر بپرس (حداکثر ${faNum(MAX_QUESTION_CHARS)} حرف) 🙏`);
   }
 
-  // 0. The group's knowledge cards (no AI call for a near-exact match, nor for a game
-  //    question no card knows — then the honest answer is "I don't know yet").
+  // 0. Questions about the racing game (anything but the bot's own games) are answered from
+  //    the group's knowledge cards. The cheap word search gives the cards revision first:
+  //    a repeated question is answered from the cache without any search or AI call.
   const topic = topicOf(question);
-  const words = kbWords(question);
-  let cards: ScoredCard[] = [];
-  let rev = 0;
-  if (words.length && topic !== "bot") {
-    const found = await rpc("kb_search", { p_words: words, p_limit: CARDS_PER_ANSWER + 2 }).catch(() => null);
-    rev = Number(found?.rev || 0);
-    cards = scoreCards(words, found?.items || []).filter(isRelevant).slice(0, CARDS_PER_ANSWER);
-  }
-  if (cards[0] && isDirect(cards[0], words)) return deliver(m, `💡 ${cards[0].solution}`, [cards[0]], "kb_direct");
-  const fromKb = cards.length > 0;
-  if (!fromKb && topic === "game") return dontKnow(m, question);
+  const useKb = topic !== "bot";
+  const words = useKb ? await wordSearch(question) : null;
 
   // 1. Same question answered before? (does not count against the limits)
   const qhash = await sha256Hex(
-    `v${KNOWLEDGE_VERSION}|${fromKb ? `kb${rev}|` : ""}${normalizeQuestion(question)}`,
+    `v${KNOWLEDGE_VERSION}|${useKb ? `kb${words!.rev}|` : ""}${normalizeQuestion(question)}`,
   );
   const cached = await rpc("cache_get", { p_hash: qhash }).catch(() => null);
   if (typeof cached === "string" && cached) {
-    await rpc("note", { p_what: "cache" }).catch(() => null);
-    return fromKb ? fromCards(m, cached, cards, "kb_cache") : say(m, cached, ANSWER_KEEP_MIN);
+    const hit = readCached(cached);
+    const used: Card[] = hit.ids.length ? (await rpc("kb_cards_get", { p_ids: hit.ids }).catch(() => null)) || [] : [];
+    if (hit.text && (!hit.ids.length || used.length)) {
+      await rpc("note", { p_what: "cache" }).catch(() => null);
+      return used.length ? deliver(m, hit.text, used, "kb_cache") : say(m, hit.text, ANSWER_KEEP_MIN);
+    }
   }
+
+  // 1b. Candidate cards by meaning and by words. None for a game question → honest
+  //     "I don't know yet" without spending an AI call.
+  const found: Found | null = useKb ? await findCards(question, words!) : null;
+  const cards = found?.cards || [];
+  const fromKb = cards.length > 0;
+  if (!fromKb && topic === "game") return dontKnow(m, question);
 
   // 2. Daily limits (bot admins are unlimited).
   const quota = await rpc("quota_take", {
@@ -196,15 +191,27 @@ export async function answerGroup(m: any, question: string) {
     await rpc("quota_refund", { p_chat: m.chat.id, p_user: m.from.id }).catch(() => null);
     return dontKnow(m, question);
   }
+  if (res.ok && fromKb) {
+    const r = takeRefs(res.text, cards.length);
+    if (!r.text) {
+      await rpc("quota_refund", { p_chat: m.chat.id, p_user: m.from.id }).catch(() => null);
+      return dontKnow(m, question);
+    }
+    const used = r.used.map((i) => cards[i]);
+    const keep = JSON.stringify({ t: r.text, ids: used.map((c) => c.id) });
+    await rpc("cache_put", { p_hash: qhash, p_answer: keep }).catch(() => null);
+    return deliver(m, r.text, used, "kb_answer");
+  }
   if (res.ok) {
     await rpc("cache_put", { p_hash: qhash, p_answer: res.text }).catch(() => null);
-    if (fromKb) return fromCards(m, res.text, cards, "kb_answer");
     await rpc("note", { p_what: "answer" }).catch(() => null);
     return say(m, res.text, ANSWER_KEEP_MIN);
   }
 
-  // 4. No answer: give the question back to the user's quota.
+  // 4. No answer: give the question back to the user's quota. A card that is almost surely
+  //    the answer is still sent as it is (better than "come back later").
   await rpc("quota_refund", { p_chat: m.chat.id, p_user: m.from.id }).catch(() => null);
+  if (found?.sure) return deliver(m, `💡 ${found.sure.solution}`, [found.sure], "kb_direct");
   if (!res.exhausted) {
     await rpc("note", { p_what: "fail" }).catch(() => null);
     return say(m, "⚠️ الان نتونستم جواب بدم؛ چند دقیقه دیگه دوباره بپرس.");
