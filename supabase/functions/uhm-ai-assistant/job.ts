@@ -1,10 +1,12 @@
 // Cron job (uhm-ai-assistant-tick, only when uhm_ai_has_work()):
 //   • a provider slot is free again → tag the people on the wait list in their groups;
 //   • the knowledge base is due (interval passed, assistant idle) → learn from the group's
-//     recent conversations, after the response (the run can take a minute or two).
+//     recent conversations, after the response (the run can take a minute or two);
+//   • new / edited cards without an embedding → make them (semantic search).
 import { background } from "./background.ts";
 import { rpc, sendGroup } from "./clients.ts";
 import { runKnowledge } from "./kb_learn.ts";
+import { embedPendingCards } from "./embed.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
 
@@ -17,11 +19,16 @@ export function backText(users: { user_id: number; name: string }[]) {
 export async function runJob() {
   const waiting = await notifyWaiting();
   let knowledge = false;
-  if (await rpc("kb_is_due").catch(() => false)) {
-    knowledge = true;
-    await background(() => runKnowledge());
+  const learn = await rpc("kb_is_due").catch(() => false);
+  const vectors = await rpc("kb_emb_due").catch(() => false);
+  if (learn || vectors) {
+    knowledge = !!learn;
+    await background(async () => {
+      if (learn) await runKnowledge();
+      if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
+    });
   }
-  return { ...waiting, knowledge };
+  return { ...waiting, knowledge, embeddings: !!vectors };
 }
 
 async function notifyWaiting() {

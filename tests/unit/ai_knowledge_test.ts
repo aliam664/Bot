@@ -61,7 +61,7 @@ Deno.test("card references and the 'no answer' marker", () => {
   const msgs = kb.buildKbMessages("سوال؟", [{ id: 5, problem: "مشکل", solution: "x".repeat(2000) }]);
   assert(msgs[0].content.includes("[1] مشکل: مشکل"));
   assert(msgs[0].content.length < 2200, "a card's solution is cut");
-  assert(!msgs[0].content.includes("دانسته‌ها"), "the bot knowledge is not sent with card answers");
+  assert(!msgs[0].content.includes("ربات بازی‌های گروهی فارسی"), "the bot knowledge is not sent with card answers");
 });
 
 Deno.test("threads: reply links, albums, the same person writing on, a loose answer", () => {
@@ -154,4 +154,40 @@ Deno.test("Telegram Desktop export → inbox rows", () => {
   const rows = admin.exportRows(data, now);
   assertEquals(rows.map((r: any) => r.message_id), [1, 2]);
   assertEquals([rows[1].reply_to, rows[1].body, rows[1].photo, rows[1].user_id], [1, "جواب با https://x.y", true, 88]);
+});
+
+Deno.test("not a solution: requests for details, offers of help, PV — only short texts", () => {
+  for (
+    const s of [
+      "اطلاعات بیشتر بده راجع بهش",
+      "آره چرا که نه مشکلت رو دقیق شرح بده",
+      "بیا پی وی",
+      "اسکرین شات بفرست ببینم",
+      "منم همین مشکل رو دارم",
+      "چه مشکلی داری؟",
+      "باشه",
+    ]
+  ) assert(kb.isNonSolution(s), s);
+  for (
+    const s of [
+      "دات‌نت ۴.۸ رو نصب کن و ری‌استارت کن",
+      "مشکلت رو با آپدیت CSP به ۰.۲ حل کن",
+      "از تنظیمات Controls تیک Combine pedals رو بزن. " + "اگه درست نشد بیشتر توضیح بده. ".repeat(4),
+    ]
+  ) assert(!kb.isNonSolution(s), s);
+});
+
+Deno.test("cached answers keep the ids of the cards they used", async () => {
+  const { readCached } = await import("../../supabase/functions/uhm-ai-assistant/group.ts");
+  assertEquals(readCached('{"t":"جواب","ids":[7,"9"]}'), { text: "جواب", ids: [7, 9] });
+  assertEquals(readCached("جواب ساده"), { text: "جواب ساده", ids: [] });
+  assertEquals(readCached('{"t": broken'), { text: '{"t": broken', ids: [] });
+});
+
+Deno.test("card prompt: at most 5 candidates are sent, each cut short", () => {
+  const cards = Array.from({ length: 5 }, (_, i) => ({ id: i, problem: `مشکل ${i}`, solution: "ب".repeat(900) }));
+  const msgs = kb.buildKbMessages("سوال؟", cards);
+  assert(msgs[0].content.includes("[5] مشکل: مشکل 4"));
+  assert(msgs[0].content.length < 5 * 520 + 1500, String(msgs[0].content.length));
+  assertEquals(kb.CARDS_PER_ANSWER, 5);
 });

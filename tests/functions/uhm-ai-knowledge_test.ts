@@ -43,6 +43,17 @@ const answer = (content: string, tokens = 0) => ({
   __body: { choices: [{ message: { content } }], ...(tokens ? { usage: { total_tokens: tokens } } : {}) },
 });
 const ask = (text: string) => groupMsg(`@UHM009_BOT ${text}`);
+const BOT_KNOWLEDGE = "ربات بازی‌های گروهی فارسی";
+const vec = (x: number) => Array.from({ length: 8 }, (_, i) => (i === 0 ? x : 0.1));
+/** One fake for both Gemini endpoints: chat (OpenAI-compatible) and embeddings. */
+const geminiHost =
+  (o: { chat?: (body: any) => unknown; embed?: (body: any, url: URL) => unknown }) => (body: any, url: URL) =>
+    url.pathname.includes(":batchEmbedContents")
+      ? (o.embed
+        ? o.embed(body, url)
+        : { __status: 200, __body: { embeddings: body.requests.map(() => ({ values: vec(1) })) } })
+      : o.chat?.(body);
+const embKey = { "rpc:uhm_ai_kb_emb_key": { key_id: 3, secret: FAKE.gemini } };
 const cmCard = {
   id: 7,
   problem: "Content Manager باز نمی‌شه",
@@ -60,20 +71,137 @@ const blackCard = {
   status: "approved",
 };
 
-Deno.test("knowledge: a near-exact card match is answered straight from the card (no AI, no quota)", async () => {
+Deno.test("knowledge: even a near-exact card is checked by the AI and answered in its own words", async () => {
+  let prompt: any = null;
   const t = await run({
     request: { headers: hook, body: ask("content manager باز نمیشه") },
-    db: { "rpc:uhm_ai_kb_search": { rev: 3, items: [cmCard] } },
+    db: {
+      "rpc:uhm_ai_kb_search": { rev: 3, items: [cmCard] },
+      "rpc:uhm_ai_quota_take": { ok: true },
+      "rpc:uhm_ai_candidates": [gemini],
+    },
+    http: {
+      "generativelanguage.googleapis.com": geminiHost({
+        chat: (body) => {
+          prompt = body.messages;
+          return answer("سلام رفیق! دات‌نت ۴.۸ رو نصب کن و یه بار ری‌استارت کن، درست می‌شه. [[1]]");
+        },
+      }),
+    },
   });
   assertEquals(handled(t), true);
   assertEquals(rpcBodies(t, "kb_search")[0].p_words, ["content", "manager", "باز"]);
+  assert(prompt[0].content.includes("[1] مشکل: Content Manager باز نمی‌شه"));
+  assert(prompt[0].content.includes("کدوم کارت «همین مشکل» رو حل می‌کنه"), "the AI judges the candidates");
   const sent = tgCalls(t, "sendMessage")[0];
-  assertEquals(sent.text, "💡 دات‌نت ۴.۸ رو نصب کن و ری‌استارت کن.");
+  assertEquals(sent.text, "سلام رفیق! دات‌نت ۴.۸ رو نصب کن و یه بار ری‌استارت کن، درست می‌شه.");
   assertEquals(sent.reply_markup.inline_keyboard[0].map((b: any) => b.callback_data), ["ai:fb:7:1", "ai:fb:7:0"]);
   assertEquals(tgCalls(t, "sendPhoto")[0].photo, "photo-7");
   assertEquals(rpcBodies(t, "kb_hit")[0], { p_ids: [7] });
+  assertEquals(rpcBodies(t, "note").map((b) => b.p_what), ["kb_answer"]);
+  assertEquals(rpcBodies(t, "quota_take").length, 1);
+  assertEquals(JSON.parse(rpcBodies(t, "cache_put")[0].p_answer), {
+    t: "سلام رفیق! دات‌نت ۴.۸ رو نصب کن و یه بار ری‌استارت کن، درست می‌شه.",
+    ids: [7],
+  });
+});
+
+Deno.test("knowledge: semantic search finds the card when the words differ", async () => {
+  let embedReq: any = null, embedHeaders: any = null, prompt: any = null;
+  const t = await run({
+    request: { headers: hook, body: ask("سی ام هرکاری میکنم اجرا نمیشه") },
+    db: {
+      ...embKey,
+      "rpc:uhm_ai_kb_search": { rev: 5, items: [] },
+      "rpc:uhm_ai_kb_semantic": { rev: 5, items: [{ ...cmCard, sim: 0.78 }] },
+      "rpc:uhm_ai_quota_take": { ok: true },
+      "rpc:uhm_ai_candidates": [gemini],
+    },
+    http: {
+      "generativelanguage.googleapis.com": (body: any, url: URL, headers: any) => {
+        if (url.pathname.includes(":batchEmbedContents")) {
+          embedReq = { body, path: url.pathname };
+          embedHeaders = headers;
+          return { __status: 200, __body: { embeddings: [{ values: vec(0.5) }] } };
+        }
+        prompt = body.messages;
+        return answer("Content Manager با نصب دات‌نت ۴.۸ و ری‌استارت درست می‌شه. [[1]]");
+      },
+    },
+  });
+  assertEquals(embedReq.path, "/v1beta/models/gemini-embedding-2:batchEmbedContents");
+  assertEquals(embedReq.body.requests[0].content.parts[0].text, "سی ام هرکاری میکنم اجرا نمیشه");
+  assertEquals([embedReq.body.requests[0].taskType, embedReq.body.requests[0].outputDimensionality], [
+    "SEMANTIC_SIMILARITY",
+    768,
+  ]);
+  assertEquals(embedHeaders["x-goog-api-key"], FAKE.gemini, "the key travels in a header, not in the URL");
+  const sem = rpcBodies(t, "kb_semantic")[0];
+  assertEquals([sem.p_model, sem.p_vec.length, sem.p_status], ["gemini-embedding-2@768", 8, "approved"]);
+  assert(prompt[0].content.includes("[1] مشکل: Content Manager باز نمی‌شه"));
+  assertEquals(tgCalls(t, "sendMessage")[0].reply_markup.inline_keyboard[0][0].callback_data, "ai:fb:7:1");
+});
+
+Deno.test("knowledge: a retired embedding model falls back to the next one", async () => {
+  const paths: string[] = [];
+  const t = await run({
+    request: { headers: hook, body: ask("مود ماشین رو نصب کردم تو بازی نمیاد") },
+    db: {
+      ...embKey,
+      "rpc:uhm_ai_kb_search": { rev: 5, items: [] },
+      "rpc:uhm_ai_kb_semantic": { rev: 5, items: [] },
+    },
+    http: {
+      "generativelanguage.googleapis.com": geminiHost({
+        embed: (body, url) => {
+          paths.push(url.pathname);
+          return url.pathname.includes("embedding-2")
+            ? { __status: 404, __body: { error: { code: 404 } } }
+            : { __status: 200, __body: { embeddings: body.requests.map(() => ({ values: vec(1) })) } };
+        },
+      }),
+    },
+  });
+  assertEquals(paths.length, 2);
+  assertEquals(rpcBodies(t, "kb_semantic")[0].p_model, "gemini-embedding-001@768");
+  assert(tgCalls(t, "sendMessage")[0].text.includes("هنوز نمی‌دونم"), "no candidate at all → honest answer");
+});
+
+Deno.test("knowledge: a repeated question comes from the cache with its cards (no search, no AI)", async () => {
+  const t = await run({
+    request: { headers: hook, body: ask("content manager باز نمیشه") },
+    db: {
+      ...embKey,
+      "rpc:uhm_ai_kb_search": { rev: 3, items: [cmCard] },
+      "rpc:uhm_ai_cache_get": JSON.stringify({ t: "دات‌نت ۴.۸ رو نصب کن.", ids: [7] }),
+      "rpc:uhm_ai_kb_cards_get": [cmCard],
+    },
+  });
+  assertEquals(rpcBodies(t, "kb_cards_get")[0], { p_ids: [7] });
+  const sent = tgCalls(t, "sendMessage")[0];
+  assertEquals(sent.text, "دات‌نت ۴.۸ رو نصب کن.");
+  assertEquals(sent.reply_markup.inline_keyboard[0][0].callback_data, "ai:fb:7:1");
+  assertEquals(rpcBodies(t, "note").map((b) => b.p_what), ["cache", "kb_cache"]);
+  assertEquals([rpcBodies(t, "kb_semantic").length, rpcBodies(t, "quota_take").length], [0, 0]);
+  assertEquals(fetches(t).filter((e) => e.url.includes("generativelanguage")).length, 0);
+});
+
+Deno.test("knowledge: no free AI slot → a card that is almost surely the answer is sent as it is", async () => {
+  const t = await run({
+    request: { headers: hook, body: ask("content manager باز نمیشه") },
+    db: {
+      ...embKey,
+      "rpc:uhm_ai_kb_search": { rev: 3, items: [cmCard] },
+      "rpc:uhm_ai_kb_semantic": { rev: 3, items: [{ ...cmCard, sim: 0.91 }] },
+      "rpc:uhm_ai_quota_take": { ok: true },
+      "rpc:uhm_ai_candidates": [],
+    },
+    http: { "generativelanguage.googleapis.com": geminiHost({}) },
+  });
+  assertEquals(tgCalls(t, "sendMessage")[0].text, "💡 دات‌نت ۴.۸ رو نصب کن و ری‌استارت کن.");
+  assertEquals(rpcBodies(t, "quota_refund").length, 1);
+  assertEquals(rpcBodies(t, "wait_add").length, 0, "no wait list: the question was answered");
   assertEquals(rpcBodies(t, "note").map((b) => b.p_what), ["kb_direct"]);
-  assertEquals([rpcBodies(t, "quota_take").length, providerCalls(t).length], [0, 0]);
 });
 
 Deno.test("knowledge: a game question no card knows → honest 'not yet' (no AI, no quota), saved for the admins", async () => {
@@ -106,12 +234,12 @@ Deno.test("knowledge: related cards → a short AI answer from the cards only, w
     },
   });
   assert(prompt[0].content.includes("[1] مشکل: صفحه سیاه بعد از اجرا"), "the card is in the prompt");
-  assert(!prompt[0].content.includes("دانسته‌ها"), "the bot knowledge is not sent (fewer tokens)");
+  assert(!prompt[0].content.includes(BOT_KNOWLEDGE), "the bot knowledge is not sent (fewer tokens)");
   const sent = tgCalls(t, "sendMessage")[0];
   assertEquals(sent.text, "اول CSP رو آپدیت کن.");
   assertEquals(sent.reply_markup.inline_keyboard[0][0].callback_data, "ai:fb:9:1");
   assertEquals(tgCalls(t, "sendPhoto")[0].photo, "photo-9");
-  assertEquals(rpcBodies(t, "cache_put")[0].p_answer, "اول CSP رو آپدیت کن. [[1]]", "refs kept for cache hits");
+  assertEquals(JSON.parse(rpcBodies(t, "cache_put")[0].p_answer), { t: "اول CSP رو آپدیت کن.", ids: [9] });
   assertEquals(rpcBodies(t, "note").map((b) => b.p_what), ["kb_answer"]);
 });
 
@@ -263,7 +391,7 @@ Deno.test("learning job: only Q&A conversations reach the model, anonymous; card
       "proj.supabase.co": { __status: 200, __body: { Key: "uhm-ai-kb/cards/41/u3.jpg" } },
     },
   });
-  assertEquals(JSON.parse(response(t).text), { notified: 0, messages: 0, knowledge: true });
+  assertEquals(JSON.parse(response(t).text), { notified: 0, messages: 0, knowledge: true, embeddings: false });
   assertEquals(providerCalls(t).length, 0, "background analysis prefers Groq");
   assertEquals(fetches(t).filter((e) => e.url.includes("api.groq.com")).length, 1);
   assertEquals(
@@ -481,4 +609,109 @@ Deno.test("group-fun: /learn and admins' private photos go to the assistant", as
     fn: { "uhm-ai-assistant": { handled: false } },
   });
   assert(!forwardedTo(reply).includes("uhm-ai-assistant") || forwardedTo(reply)[0] === "uhm-admin-dashboard");
+});
+
+Deno.test("cron: new and edited cards get their vectors in one batch; a failure pauses it", async () => {
+  let req: any = null;
+  const t = await run({
+    request: { headers: job, body: {} },
+    db: {
+      ...embKey,
+      "rpc:uhm_ai_kb_is_due": false,
+      "rpc:uhm_ai_kb_emb_due": true,
+      "rpc:uhm_ai_kb_emb_todo": [{ id: 7, problem: "CM باز نمی‌شه", keywords: "content manager" }, {
+        id: 9,
+        problem: "صفحه سیاه",
+        keywords: "",
+      }],
+      "rpc:uhm_ai_kb_emb_set": 2,
+    },
+    http: {
+      "generativelanguage.googleapis.com": geminiHost({
+        embed: (body) => {
+          req = body;
+          return { __status: 200, __body: { embeddings: [{ values: vec(1) }, { values: vec(0.2) }] } };
+        },
+      }),
+    },
+  });
+  assertEquals(JSON.parse(response(t).text), { notified: 0, messages: 0, knowledge: false, embeddings: true });
+  assertEquals(req.requests.map((r: any) => r.content.parts[0].text), ["CM باز نمی‌شه — content manager", "صفحه سیاه"]);
+  const set = rpcBodies(t, "kb_emb_set")[0];
+  assertEquals([set.p_model, set.p_items.map((i: any) => i.id), set.p_items[1].v[0]], [
+    "gemini-embedding-2@768",
+    [7, 9],
+    0.2,
+  ]);
+
+  const down = await run({
+    request: { headers: job, body: {} },
+    db: {
+      ...embKey,
+      "rpc:uhm_ai_kb_emb_due": true,
+      "rpc:uhm_ai_kb_emb_todo": [{ id: 7, problem: "x y z" }],
+    },
+    http: { "generativelanguage.googleapis.com": geminiHost({ embed: () => ({ __status: 429, __body: {} }) }) },
+  });
+  assertEquals(rpcBodies(down, "kb_emb_set").length, 0);
+  assertEquals(rpcBodies(down, "kb_emb_fail")[0], { p_minutes: 30 });
+});
+
+Deno.test("panel: past messages of the group are analysed once (📜 → confirm → queue + first run)", async () => {
+  const hv = { ...view, history: { available: 3303, done_at: null }, semantic: { key: true, ready: 10 } };
+  const home = await run({
+    request: { headers: hook, body: callback("ai:kb", adminChat) },
+    db: { "rpc:uhm_ai_kb_view": hv },
+  });
+  const e = tgCalls(home, "editMessageText")[0];
+  assert(e.text.includes("۳۳۰۳ پیام هنوز تحلیل نشده"), e.text);
+  assert(e.text.includes("جستجوی معنایی: ✅ روشن (۱۰ از ۱۲ کارت آماده)"), e.text);
+  assert(e.reply_markup.inline_keyboard.flat().some((b: any) => b.callback_data === "ai:kbh"));
+
+  const confirm = await run({
+    request: { headers: hook, body: callback("ai:kbh", adminChat) },
+    db: { "rpc:uhm_ai_kb_view": hv },
+  });
+  const c = tgCalls(confirm, "editMessageText")[0];
+  assert(c.text.includes("۳۳۰۳ پیام"));
+  assertEquals(c.reply_markup.inline_keyboard[0][0].callback_data, "ai:kbhy");
+
+  const go = await run({
+    request: { headers: hook, body: callback("ai:kbhy", adminChat) },
+    db: { "rpc:uhm_ai_kb_history_import": { ok: true, added: 3303 }, "rpc:uhm_ai_kb_claim": { ok: false } },
+  });
+  assertEquals(rpcBodies(go, "kb_history_import").length, 1);
+  assert(tgCalls(go, "editMessageText")[0].text.includes("۳۳۰۳ پیام قبلی وارد صف تحلیل شد"));
+  assertEquals(rpcBodies(go, "kb_claim")[0], { p_force: true }, "the first part is analysed right away");
+
+  const nokey = await run({
+    request: { headers: hook, body: callback("ai:kb", adminChat) },
+    db: { "rpc:uhm_ai_kb_view": { ...view, history: { done_at: "2026-12-05T16:00:00Z" }, semantic: { key: false } } },
+  });
+  const n = tgCalls(nokey, "editMessageText")[0];
+  assert(
+    n.text.includes("کلید Gemini") &&
+      !n.reply_markup.inline_keyboard.flat().some((b: any) => b.callback_data === "ai:kbh"),
+  );
+});
+
+Deno.test("/learn and manual teaching refuse replies that are not solutions", async () => {
+  const body = groupMsg("/learn", {
+    from: user(ADMIN),
+    ...replyTo(user(503), { text: "آره چرا که نه مشکلت رو دقیق شرح بده" }),
+  });
+  const t = await run({
+    request: { headers: hook, body },
+    db: { "rpc:uhm_ai_kb_inbox_get": { message_id: 600, parent: { body: "می‌تونی کمکم کنی؟" } } },
+  });
+  assertEquals(rpcBodies(t, "kb_card_add").length, 0);
+  assert(tgCalls(t, "sendMessage")[0].text.includes("«راه‌حل» نیست"));
+
+  const manual = await run({
+    request: { headers: hook, body: privateMsg(ADMIN, "اطلاعات بیشتر بده راجع بهش") },
+    db: { "rpc:uhm_ai_session_get": { state: "kb_add_a", data: { q: "بازیم خراب شده" } } },
+  });
+  assertEquals(rpcBodies(manual, "kb_card_add").length, 0);
+  assert(tgCalls(manual, "sendMessage")[0].text.includes("خود راه‌حل رو بنویس"));
+  assertEquals(rpcBodies(manual, "session_clear").length, 0, "the admin can still type the real solution");
 });
