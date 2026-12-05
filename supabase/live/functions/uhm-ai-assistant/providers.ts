@@ -234,6 +234,8 @@ export interface CallResult {
   text: string;
   body: string;
   headers: Headers;
+  /** Total tokens of the call when the provider reports them. */
+  tokens?: number;
 }
 
 /** One chat completion. Never throws: network errors / timeouts become status 0. */
@@ -242,13 +244,19 @@ export async function callChat(
   secret: string,
   model: string,
   messages: ChatMessage[],
-  opts: { maxTokens: number; timeoutMs: number },
+  opts: { maxTokens: number; timeoutMs: number; temperature?: number },
 ): Promise<CallResult> {
   try {
     const res = await fetch(p.chatUrl(secret), {
       method: "POST",
       headers: { Authorization: `Bearer ${p.token(secret)}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, messages, max_tokens: opts.maxTokens, temperature: 0.3, ...p.extra(model) }),
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: opts.maxTokens,
+        temperature: opts.temperature ?? 0.3,
+        ...p.extra(model),
+      }),
       signal: AbortSignal.timeout(opts.timeoutMs),
     });
     const body = await res.text();
@@ -271,12 +279,14 @@ export async function callChat(
       };
     }
     const content = data?.choices?.[0]?.message?.content;
+    const tokens = Number(data?.usage?.total_tokens);
     return {
       ok: true,
       status: res.status,
       text: typeof content === "string" ? content : "",
       body: "",
       headers: res.headers,
+      ...(Number.isFinite(tokens) && tokens > 0 ? { tokens } : {}),
     };
   } catch (e) {
     const name = (e as Error)?.name || "";

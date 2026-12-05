@@ -1,0 +1,415 @@
+// Learning cards from the group's conversations (cron, only when the assistant is idle).
+//
+// Token budget, in order:
+//   1. no AI at all: messages are grouped into conversations (reply links, albums, the
+//      same person writing on), and only conversations that look like "question + a real
+//      answer from someone else" are kept — chit-chat and game traffic never reach a model;
+//   2. a compact transcript: people are letters (A = asker, ★ = group admin), long
+//      messages are cut, photos are placeholders (never analysed);
+//   3. a few packed calls per run (KB_CALLS_PER_RUN) within the daily kb_daily_calls budget,
+//      leftovers wait for the next run; duplicates are merged in the database, not by AI.
+import { ADMIN_IDS } from "../_shared/env.ts";
+import { notifyAdmins, rpc, tgQuiet } from "./clients.ts";
+import { CATEGORIES, KB_TOPIC, kbWords, type Photo, sameProblem, termsOf } from "./kb.ts";
+import { archivePhotos } from "./media.ts";
+import { complete } from "./pool.ts";
+import type { ChatMessage } from "./providers.ts";
+import { faNum } from "./text.ts";
+
+export const KB_CALLS_PER_RUN = 4;
+/** Transcript characters per AI call (fits the smallest free per-minute token limits). */
+export const KB_CHUNK_CHARS = 6000;
+export const KB_MSG_CHARS = 350;
+const KB_BUDGET_MS = 100_000;
+
+export interface Row {
+  id: number;
+  user: number | null;
+  reply: number | null;
+  kind: "text" | "photo";
+  body: string;
+  file: string | null;
+  uid: string | null;
+  album: string | null;
+  at: string;
+  old?: boolean;
+}
+
+export interface Thread {
+  rows: Row[];
+  ids: number[];
+}
+
+const QUESTIONISH = new RegExp(
+  [
+    "[?؟]",
+    "چطور",
+    "چجوری",
+    "چه\\s*جوری",
+    "چرا",
+    "چیکار",
+    "چه\\s*کار",
+    "کسی\\s*(?:می|می‌)?دون",
+    "کسی\\s*بلد",
+    "کمک",
+    "راهنمایی",
+    "مشکل",
+    "ارور",
+    "error",
+    "کرش",
+    "crash",
+    "باز\\s*نمی",
+    "کار\\s*نمی",
+    "نمی\\u200c?شه",
+    "نمیاد",
+    "نمیده",
+    "خطا",
+    "\\bhelp\\b",
+    "\\bhow\\b",
+  ].join("|"),
+  "iu",
+);
+
+const CONFIRM =
+  /(درست\s*شد|حل\s*شد|اوکی\s*شد|ok\s*شد|جواب\s*داد|کار\s*کرد|مرسی|ممنون|دمت\s*گرم|thanks|thank you|fixed)/iu;
+
+/** Groups messages into conversations. */
+export function buildThreads(rows: Row[]): Thread[] {
+  const sorted = [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
+  const byId = new Map(sorted.map((r) => [r.id, r]));
+  const parent = new Map<number, number>();
+  const find = (x: number): number => {
+    while (parent.has(x) && parent.get(x) !== x) x = parent.get(x)!;
+    return x;
+  };
+  const join = (a: number, b: number) => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  for (const r of sorted) parent.set(r.id, r.id);
+
+  const lastOf = new Map<number, Row>();
+  const albumOf = new Map<string, number>();
+  for (const r of sorted) {
+    if (r.reply && byId.has(r.reply)) join(r.reply, r.id);
+    if (r.album) {
+      if (albumOf.has(r.album)) join(albumOf.get(r.album)!, r.id);
+      else albumOf.set(r.album, r.id);
+    }
+    // The same person writing on within 90 s (a question split over several messages).
+    const prev = r.user ? lastOf.get(r.user) : undefined;
+    if (prev && !r.reply && Date.parse(r.at) - Date.parse(prev.at) <= 90_000) join(prev.id, r.id);
+    if (r.user) lastOf.set(r.user, r);
+  }
+
+  // A question nobody replied to: up to 3 un-linked messages of others in the next 4 minutes.
+  const groups = () => {
+    const g = new Map<number, Row[]>();
+    for (const r of sorted) {
+      const k = find(r.id);
+      if (!g.has(k)) g.set(k, []);
+      g.get(k)!.push(r);
+    }
+    return g;
+  };
+  const initial = groups();
+  const single = new Set([...initial.values()].filter((l) => l.length === 1).map((l) => l[0].id));
+  for (const [, list] of initial) {
+    const first = list[0];
+    if (list.some((r) => r.user !== first.user) || !QUESTIONISH.test(list.map((r) => r.body).join(" "))) continue;
+    const t0 = Date.parse(list[list.length - 1].at);
+    let added = 0;
+    for (const r of sorted) {
+      const dt = Date.parse(r.at) - t0;
+      if (dt <= 0) continue;
+      if (dt > 240_000 || added >= 3) break;
+      if (r.user === first.user || r.reply || !single.has(r.id)) continue;
+      join(first.id, r.id);
+      single.delete(r.id);
+      added++;
+    }
+  }
+  return [...groups().values()].map((list) => ({ rows: list, ids: list.filter((r) => !r.old).map((r) => r.id) }));
+}
+
+/** A conversation worth a model's time: a question and a real answer by someone else. */
+export function isCandidate(t: Thread): boolean {
+  if (!t.ids.length) return false;
+  const asker = t.rows[0].user;
+  const others = t.rows.filter((r) => r.user !== asker);
+  if (!others.length) return false;
+  if (!t.rows.some((r) => r.user === asker && QUESTIONISH.test(r.body))) return false;
+  const answer = others.reduce((n, r) => n + (r.kind === "photo" ? 40 : r.body.length), 0);
+  const total = t.rows.reduce((n, r) => n + r.body.length, 0);
+  return answer >= 25 && total >= 50;
+}
+
+const anon = (s: string) =>
+  s.replace(/@[A-Za-z0-9_]{4,}/g, "@user").replace(/\+?\d[\d\s-]{8,}\d/g, "[شماره]").replace(/\s+/g, " ").trim();
+
+export interface Packed {
+  text: string;
+  ids: number[];
+  photos: Map<string, Photo>;
+  threads: number;
+}
+
+/** One conversation as compact transcript lines. */
+export function renderThread(n: number, t: Thread, admins: Set<string>, photos: Map<string, Photo>): string {
+  const letters = new Map<number | null, string>();
+  const label = (u: number | null) => {
+    if (!letters.has(u)) letters.set(u, String.fromCharCode(65 + Math.min(letters.size, 25)));
+    return letters.get(u)! + (u && admins.has(String(u)) ? "★" : "");
+  };
+  const who = new Map(t.rows.map((r) => [r.id, r.user]));
+  const lines = t.rows.map((r) => {
+    let body = anon(r.body);
+    if (body.length > KB_MSG_CHARS) body = body.slice(0, KB_MSG_CHARS) + "…";
+    let photo = "";
+    if (r.kind === "photo") {
+      const ref = `P${photos.size + 1}`;
+      if (r.file) photos.set(ref, { file_id: r.file, uid: r.uid });
+      photo = r.file ? `[📷${ref}${body ? `: ${body}` : ""}]` : `[📷${body ? `: ${body}` : ""}]`;
+      body = "";
+    }
+    const to = r.reply && who.has(r.reply) ? ` ↩${label(who.get(r.reply)!)}` : "";
+    if (r.user === t.rows[0].user && r !== t.rows[0] && CONFIRM.test(r.body)) body = `✔ ${body}`;
+    return `${label(r.user)}${to}: ${[body, photo].filter(Boolean).join(" ")}`;
+  });
+  return `## T${n}\n${lines.join("\n")}`;
+}
+
+/** Packs candidate conversations into transcripts of at most KB_CHUNK_CHARS. */
+export function pack(threads: Thread[], admins: Set<string>): Packed[] {
+  const out: Packed[] = [];
+  let cur: Packed = { text: "", ids: [], photos: new Map(), threads: 0 };
+  for (const t of threads) {
+    const photos = new Map(cur.photos);
+    const block = renderThread(cur.threads + 1, t, admins, photos);
+    if (cur.text && cur.text.length + block.length + 2 > KB_CHUNK_CHARS) {
+      out.push(cur);
+      cur = { text: "", ids: [], photos: new Map(), threads: 0 };
+      const fresh = new Map<string, Photo>();
+      const again = renderThread(1, t, admins, fresh);
+      cur = { text: again.slice(0, KB_CHUNK_CHARS), ids: [...t.ids], photos: fresh, threads: 1 };
+      continue;
+    }
+    cur.text += (cur.text ? "\n\n" : "") + block.slice(0, KB_CHUNK_CHARS);
+    cur.ids.push(...t.ids);
+    cur.photos = photos;
+    cur.threads++;
+  }
+  if (cur.text) out.push(cur);
+  return out;
+}
+
+export const EXTRACT_PROMPT = `از گفتگوهای یه گروه تلگرامی فارسی درباره‌ی ${KB_TOPIC} «کارت دانش» درمیاری.
+هر «## T<n>» یه گفتگوست. A، B، … آدم‌ها هستن (A پرسنده)، ★ یعنی ادمین گروه، ↩ یعنی ریپلای به اون نفر، [📷P3: …] یعنی عکس (فقط کپشنش رو داری)، ✔ یعنی پرسنده تشکر یا تأیید کرده.
+فقط وقتی کارت بساز که یه مشکل یا سوال واقعی و یه جواب مشخص و به‌دردبخور تو گفتگو باشه. شوخی، گپ، بحث بی‌نتیجه و جواب‌های مشکوک یا متناقض رو رد کن. چیزی از خودت اضافه نکن.
+خروجی فقط JSON، بدون هیچ متن دیگه:
+{"cards":[{"t":1,"q":"مشکل، کلی و کوتاه","a":"راه‌حل کامل و قدم‌به‌قدم (لینک‌ها دقیق)","c":"دسته","k":"۳ تا ۸ کلمه‌ی کلیدی فارسی و انگلیسی","p":["P3"],"s":80,"ok":true,"adm":false}]}
+c یکی از: ${CATEGORIES.join("، ")}.
+s = اطمینانت (۰ تا ۱۰۰) که راه‌حل درسته. ok = پرسنده یا بقیه گفتن حل شد. adm = راه‌حل رو ادمین (★) داده. p فقط عکس‌هایی که برای فهم راه‌حل لازمن.
+تو q و a هیچ اسم، آیدی یا شماره‌ای ننویس. اگه کارتی نبود: {"cards":[]}`;
+
+export function extractMessages(transcript: string): ChatMessage[] {
+  return [{ role: "system", content: EXTRACT_PROMPT }, { role: "user", content: transcript }];
+}
+
+export interface Extracted {
+  q: string;
+  a: string;
+  c: string;
+  k: string;
+  p: string[];
+  s: number;
+  ok: boolean;
+  adm: boolean;
+}
+
+/** Lenient JSON reading of the model output; invalid cards are dropped. */
+export function parseCards(raw: string): Extracted[] | null {
+  const text = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/```(?:json)?/gi, "");
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  let data: any;
+  try {
+    data = JSON.parse(text.slice(a, b + 1));
+  } catch (_) {
+    return null;
+  }
+  if (!Array.isArray(data?.cards)) return null;
+  const out: Extracted[] = [];
+  for (const c of data.cards) {
+    const q = String(c?.q || "").replace(/\s+/g, " ").trim();
+    const ans = String(c?.a || "").trim();
+    if (q.length < 6 || ans.length < 8) continue;
+    out.push({
+      q: q.slice(0, 400),
+      a: ans.slice(0, 2000),
+      c: CATEGORIES.includes(String(c?.c)) ? String(c.c) : "سایر",
+      k: String(c?.k || "").replace(/\s+/g, " ").trim().slice(0, 300),
+      p: Array.isArray(c?.p) ? c.p.map(String).slice(0, 3) : [],
+      s: Math.max(0, Math.min(100, Math.round(Number(c?.s) || 0))),
+      ok: c?.ok === true,
+      adm: c?.adm === true,
+    });
+  }
+  return out;
+}
+
+/** Auto-learnt cards: very sure + confirmed → live; fairly sure → review; else dropped. */
+export function statusFor(c: Extracted, autoApprove: boolean): "approved" | "pending" | null {
+  if (c.s < 50) return null;
+  if (autoApprove && c.s >= 85 && (c.ok || c.adm)) return "approved";
+  return "pending";
+}
+
+export interface NewCard {
+  chat: number | null;
+  problem: string;
+  solution: string;
+  category?: string;
+  keywords?: string;
+  photos?: Photo[];
+  source: "auto" | "admin" | "import";
+  status: "approved" | "pending";
+  confidence: number;
+  by?: number | null;
+}
+
+/** Adds a card unless the same problem is already known (then it is counted instead). */
+export async function saveCard(c: NewCard): Promise<{ id: number; merged: boolean } | null> {
+  const words = kbWords(`${c.problem} ${c.keywords || ""}`);
+  if (words.length) {
+    const found = await rpc("kb_search", { p_words: words, p_limit: 3, p_status: "any" }).catch(() => null);
+    const same = (found?.items || []).find((x: any) => sameProblem(x.problem, c.problem));
+    if (same && c.source !== "admin") {
+      await rpc("kb_card_seen", {
+        p_id: same.id,
+        p_photos: c.photos?.length ? c.photos : null,
+        p_confidence: c.confidence,
+      });
+      return { id: Number(same.id), merged: true };
+    }
+  }
+  const r = await rpc("kb_card_add", {
+    p_chat: c.chat,
+    p_problem: c.problem,
+    p_solution: c.solution,
+    p_category: c.category || "سایر",
+    p_keywords: c.keywords || "",
+    p_terms_a: termsOf(c.problem, c.keywords || ""),
+    p_terms_b: termsOf(c.solution),
+    p_photos: c.photos || [],
+    p_source: c.source,
+    p_status: c.status,
+    p_confidence: c.confidence,
+    p_by: c.by ?? null,
+  });
+  if (!r?.id) return null;
+  if (c.status === "approved" && c.photos?.length) await archivePhotos(Number(r.id), c.photos);
+  return { id: Number(r.id), merged: false };
+}
+
+async function groupAdmins(chat: number): Promise<Set<string>> {
+  const ids = new Set(ADMIN_IDS);
+  const list = await tgQuiet("getChatAdministrators", { chat_id: chat });
+  for (const a of Array.isArray(list) ? list : []) if (a?.user?.id && !a.user.is_bot) ids.add(String(a.user.id));
+  return ids;
+}
+
+export interface RunResult {
+  ran: boolean;
+  messages?: number;
+  candidates?: number;
+  calls?: number;
+  tokens?: number;
+  approved?: number;
+  pending?: number;
+  merged?: number;
+  left?: number;
+}
+
+/** One analysis run (the cron decides when; `force` = the admin's "analyse now"). */
+export async function runKnowledge(force = false): Promise<RunResult> {
+  const claim = await rpc("kb_claim", { p_force: force });
+  if (!claim?.ok) return { ran: false };
+  const chat = Number(claim.chat_id);
+  const rows: Row[] = (await rpc("kb_inbox_take", { p_chat: chat, p_limit: 900 })) || [];
+  const threads = buildThreads(rows);
+  const candidates = threads.filter(isCandidate);
+  const done = new Set<number>(threads.filter((t) => !isCandidate(t)).flatMap((t) => t.ids));
+  const res: RunResult = {
+    ran: true,
+    messages: rows.filter((r) => !r.old).length,
+    candidates: candidates.length,
+    calls: 0,
+    tokens: 0,
+    approved: 0,
+    pending: 0,
+    merged: 0,
+    left: 0,
+  };
+  const chunks = candidates.length ? pack(candidates, await groupAdmins(chat)) : [];
+  const budget = Math.max(0, Math.min(KB_CALLS_PER_RUN, Number(claim.calls_left) || 0));
+  const deadline = Date.now() + KB_BUDGET_MS;
+  let i = 0;
+  for (; i < chunks.length && i < budget && Date.now() < deadline; i++) {
+    const ch = chunks[i];
+    const r = await complete(extractMessages(ch.text), {
+      maxTokens: 1500,
+      budgetMs: Math.min(45_000, deadline - Date.now()),
+      callTimeoutMs: 30_000,
+      attempts: 3,
+      raw: true,
+      temperature: 0.1,
+      prefer: "groq",
+    });
+    if (!r.ok) break; // no free slot right now: the rest waits for the next run
+    res.calls!++;
+    res.tokens! += r.tokens;
+    const cards = parseCards(r.text);
+    if (!cards) {
+      console.error("kb extraction: unreadable output");
+      continue; // counted, not retried (the same text would likely fail again)
+    }
+    for (const c of cards) {
+      const status = statusFor(c, !!claim.auto_approve);
+      if (!status) continue;
+      const photos = c.p.map((p) => ch.photos.get(p)).filter((p): p is Photo => !!p);
+      const saved = await saveCard({
+        chat,
+        problem: c.q,
+        solution: c.a,
+        category: c.c,
+        keywords: c.k,
+        photos,
+        source: "auto",
+        status,
+        confidence: c.s,
+      }).catch((e) => {
+        console.error("kb save failed", String(e));
+        return null;
+      });
+      if (!saved) continue;
+      if (saved.merged) res.merged!++;
+      else if (status === "approved") res.approved!++;
+      else res.pending!++;
+    }
+    for (const id of ch.ids) done.add(id);
+  }
+  res.left = chunks.length - i;
+  if (done.size) await rpc("kb_inbox_done", { p_chat: chat, p_ids: [...done] });
+  if (res.calls) await rpc("kb_note", { p_scope: "kb_calls", p_n: res.calls });
+  if (res.tokens) await rpc("kb_note", { p_scope: "kb_tokens", p_n: res.tokens });
+  if (res.approved || res.pending) await rpc("kb_note", { p_scope: "kb_cards", p_n: res.approved! + res.pending! });
+  if (res.pending && (await rpc("kb_notify_claim").catch(() => false))) {
+    await notifyAdmins(
+      `📚 دانشنامه‌ی گروه ${faNum(res.pending)} راه‌حل تازه یاد گرفت که منتظر تأیید توئه` +
+        (res.approved ? ` (و ${faNum(res.approved)} راه‌حل مطمئن مستقیم اضافه شد)` : "") + ".",
+      { inline_keyboard: [[{ text: "📥 بررسی و تأیید", callback_data: "ai:kbr:0" }]] },
+    );
+  }
+  return res;
+}

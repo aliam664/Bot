@@ -10,6 +10,7 @@ import { GUIDES, KEY_FORMATS } from "./guides.ts";
 import { validateKey } from "./pool.ts";
 import { detectKey, PROVIDER_IDS, type ProviderId, PROVIDERS } from "./providers.ts";
 import { esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
+import { homeView, kbCallback, kbSessionMessage } from "./kb_admin.ts";
 
 const AI_COMMAND = commandRegex(["ai"]);
 /** The booking bot's private admin panel; we add our entry button to it. */
@@ -99,6 +100,7 @@ export function panelView(v: any) {
     reply_markup: kb([
       [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
       [b("📖 راهنمای گرفتن کلید", "ai:help"), b("⚙️ سقف‌ها", "ai:set")],
+      [b("📚 دانشنامه‌ی گروه", "ai:kb")],
       [b(s.enabled ? "⏸ خاموش کردن" : "▶️ روشن کردن", "ai:tog"), b("🔄 بروزرسانی", "ai:p")],
     ]),
   };
@@ -215,8 +217,9 @@ const providerButtons = () =>
  */
 export async function handleAdminMessage(m: any): Promise<boolean> {
   if (!isAdminChat(m.from, m.chat)) return false;
-  const text = typeof m.text === "string" ? m.text.trim() : "";
-  if (!text) return false;
+  const plain = typeof m.text === "string";
+  const text = String(m.text ?? m.caption ?? "").trim();
+  if (!text && !m.photo && !m.document) return false;
   const user = m.from.id;
 
   if (AI_COMMAND.test(text)) {
@@ -231,12 +234,12 @@ export async function handleAdminMessage(m: any): Promise<boolean> {
     await tg("sendMessage", {
       chat_id: m.chat.id,
       text: "🤖 دستیار هوشمند ربات: افزودن و مدیریت کلیدهای API، راهنمای گرفتن کلید و سقف‌ها:",
-      reply_markup: kb([[b("🤖 دستیار هوشمند و کلیدهای API", "ai:p")]]),
+      reply_markup: kb([[b("🤖 دستیار هوشمند و کلیدهای API", "ai:p")], [b("📚 دانشنامه‌ی گروه", "ai:kb")]]),
     });
     return false;
   }
 
-  const keyLike = detectKey(text);
+  const keyLike = plain ? detectKey(text) : null;
   let session: any = null;
   if (!keyLike) {
     session = await rpc("session_get", { p_user: user }).catch(() => null);
@@ -245,6 +248,13 @@ export async function handleAdminMessage(m: any): Promise<boolean> {
       await rpc("session_clear", { p_user: user }).catch(() => null);
       return false; // another command: leave the session
     }
+    if (String(session.state).startsWith("kb_")) {
+      if (!CANCEL.test(text)) return await kbSessionMessage(m, session);
+      await rpc("session_clear", { p_user: user }).catch(() => null);
+      await tg("sendMessage", { chat_id: m.chat.id, ...homeView(await rpc("kb_view")) });
+      return true;
+    }
+    if (!plain) return false; // waiting for a key: only plain text
   }
 
   // From here on the message is ours and may hold a key: remove it from the chat first.
@@ -346,6 +356,7 @@ export async function handleCallback(q: any) {
     tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, ...payload });
   const view = () => rpc("admin_view");
   const id = Number(arg);
+  if (action.startsWith("kb")) return kbCallback(q, data.split(":").slice(1));
 
   switch (action) {
     case "p":

@@ -1,0 +1,143 @@
+// Photos of knowledge cards. Photos are never analysed: a card just keeps the Telegram
+// file ids of the screenshots that belong to its solution. Approved cards get a copy in
+// the private storage bucket "uhm-ai-kb", because a Telegram file can disappear once the
+// original group message is deleted; sending falls back to that copy (and refreshes the
+// file id) when Telegram no longer knows the file.
+import { BOT_TOKEN, SERVICE_ROLE_KEY, SUPABASE_URL } from "../_shared/env.ts";
+import { rpc, tg, tgQuiet, trackGroup } from "./clients.ts";
+import type { Photo } from "./kb.ts";
+
+export const BUCKET = "uhm-ai-kb";
+const MAX_BYTES = 10 * 1024 * 1024;
+export const MAX_PHOTOS = 3;
+
+const storageHeaders = (extra: Record<string, string> = {}) => ({
+  Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+  apikey: SERVICE_ROLE_KEY,
+  ...extra,
+});
+
+/** Downloads a file the bot received (Bot API: at most 20 MB). */
+export async function downloadFile(
+  fileId: string,
+  maxBytes: number,
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; path: string } | null> {
+  const f = await tgQuiet("getFile", { file_id: fileId });
+  if (!f?.file_path || Number(f.file_size || 0) > maxBytes) return null;
+  try {
+    const res = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${f.file_path}`, {
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return null;
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return bytes.length && bytes.length <= maxBytes ? { bytes, path: String(f.file_path) } : null;
+  } catch (e) {
+    console.error("telegram file download failed", String(e));
+    return null;
+  }
+}
+
+async function download(fileId: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string; ext: string } | null> {
+  const f = await downloadFile(fileId, MAX_BYTES);
+  if (!f) return null;
+  const ext = /\.png$/i.test(f.path) ? "png" : /\.webp$/i.test(f.path) ? "webp" : "jpg";
+  return { bytes: f.bytes, ext, type: ext === "jpg" ? "image/jpeg" : `image/${ext}` };
+}
+
+/** Copies the not yet archived photos of a card to storage (best effort). */
+export async function archivePhotos(cardId: number, photos: Photo[]): Promise<Photo[]> {
+  const out = photos.slice(0, MAX_PHOTOS).map((p) => ({ ...p }));
+  let changed = false;
+  for (const p of out) {
+    if (p.path || !p.file_id) continue;
+    const d = await download(p.file_id);
+    if (!d) continue;
+    const name = String(p.uid || crypto.randomUUID()).replace(/[^\w-]/g, "").slice(0, 60);
+    const path = `cards/${cardId}/${name}.${d.ext}`;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
+        method: "POST",
+        headers: storageHeaders({ "Content-Type": d.type, "x-upsert": "true" }),
+        body: d.bytes,
+        signal: AbortSignal.timeout(15_000),
+      });
+      await res.body?.cancel();
+      if (res.ok) {
+        p.path = path;
+        changed = true;
+      } else console.error("kb photo upload failed", res.status);
+    } catch (e) {
+      console.error("kb photo upload failed", String(e));
+    }
+  }
+  if (changed) await rpc("kb_card_update", { p_id: cardId, p_photos: out }).catch(() => null);
+  return out;
+}
+
+async function signedUrl(path: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${BUCKET}/${path}`, {
+      method: "POST",
+      headers: storageHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ expiresIn: 600 }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return null;
+    }
+    const data = await res.json();
+    return data?.signedURL ? `${SUPABASE_URL}/storage/v1${data.signedURL}` : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+const fileIdOf = (m: any) => m?.photo?.[m.photo.length - 1]?.file_id || null;
+
+/**
+ * Sends the photos of a card (as one album) to `base.chat_id`. Returns how many were sent.
+ * Group messages are queued for the usual clean-up after `keepMin` minutes.
+ */
+export async function sendPhotos(
+  cardId: number,
+  photos: Photo[],
+  base: Record<string, unknown>,
+  keepMin: number,
+): Promise<number> {
+  const list = (photos || []).filter((p) => p?.file_id).slice(0, MAX_PHOTOS);
+  if (!list.length) return 0;
+  const chat = Number(base.chat_id);
+  const send = (media: string[]) =>
+    media.length === 1 ? tg("sendPhoto", { ...base, photo: media[0] }) : tg("sendMediaGroup", {
+      ...base,
+      media: media.map((m) => ({ type: "photo", media: m })),
+    });
+  let sent: any;
+  try {
+    sent = await send(list.map((p) => p.file_id));
+  } catch (_) {
+    // Telegram lost a file: use the archived copies.
+    const urls: string[] = [];
+    for (const p of list) {
+      const u = p.path ? await signedUrl(p.path) : null;
+      if (u) urls.push(u);
+    }
+    if (!urls.length || urls.length !== list.length) return 0;
+    try {
+      sent = await send(urls);
+    } catch (_) {
+      return 0;
+    }
+    const fresh = (Array.isArray(sent) ? sent : [sent]).map(fileIdOf);
+    if (fresh.every(Boolean)) {
+      const updated = list.map((p, i) => ({ ...p, file_id: fresh[i] }));
+      await rpc("kb_card_update", { p_id: cardId, p_photos: updated }).catch(() => null);
+    }
+  }
+  await trackGroup(chat, sent, keepMin);
+  return Array.isArray(sent) ? sent.length : 1;
+}
