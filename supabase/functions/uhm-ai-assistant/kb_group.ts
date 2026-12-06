@@ -78,6 +78,16 @@ export async function learnInGroup(m: any) {
   if (card) return dm({ ...cardView(card, "✅ یاد گرفتم! از این به بعد این سوال رو جواب می‌دم.") });
 }
 
+/** One member's 👍 / 👎 for a card; a card with many 👎 goes back to review (admins told). */
+export async function voteCard(card: number, user: number, vote: 1 | -1) {
+  const r = await rpc("kb_vote", { p_card: card, p_user: user, p_vote: vote }).catch(() => null);
+  if (r?.flagged && (await rpc("kb_notify_claim").catch(() => false))) {
+    await notifyAdmins("📚 چند نفر گفتن یکی از جواب‌های دانشنامه مشکلشون رو حل نکرده؛ برگشت تو صف بررسی.", {
+      inline_keyboard: [[{ text: "📥 بررسی", callback_data: "ai:kbr:0" }]],
+    });
+  }
+}
+
 /** "ai:fb:<card>:<1|0>" — anyone in the group. */
 export async function feedbackCallback(q: any) {
   const [, , id, v] = String(q.data).split(":");

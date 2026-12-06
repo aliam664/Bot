@@ -11,6 +11,7 @@ import { validateKey } from "./pool.ts";
 import { detectKey, PROVIDER_IDS, type ProviderId, PROVIDERS } from "./providers.ts";
 import { esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
 import { homeView, kbCallback, kbSessionMessage } from "./kb_admin.ts";
+import { autoCallback, autoSessionMessage, autoView } from "./auto_admin.ts";
 
 const AI_COMMAND = commandRegex(["ai"]);
 /** The booking bot's private admin panel; we add our entry button to it. */
@@ -100,7 +101,7 @@ export function panelView(v: any) {
     reply_markup: kb([
       [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
       [b("📖 راهنمای گرفتن کلید", "ai:help"), b("⚙️ سقف‌ها", "ai:set")],
-      [b("📚 دانشنامه‌ی گروه", "ai:kb")],
+      [b("📚 دانشنامه‌ی گروه", "ai:kb"), b("🙋 جواب خودکار", "ai:au")],
       [b(s.enabled ? "⏸ خاموش کردن" : "▶️ روشن کردن", "ai:tog"), b("🔄 بروزرسانی", "ai:p")],
     ]),
   };
@@ -254,6 +255,12 @@ export async function handleAdminMessage(m: any): Promise<boolean> {
       await tg("sendMessage", { chat_id: m.chat.id, ...homeView(await rpc("kb_view")) });
       return true;
     }
+    if (String(session.state).startsWith("au_")) {
+      if (!CANCEL.test(text)) return await autoSessionMessage(m, session);
+      await rpc("session_clear", { p_user: user }).catch(() => null);
+      await tg("sendMessage", { chat_id: m.chat.id, ...autoView(await rpc("auto_view")) });
+      return true;
+    }
     if (!plain) return false; // waiting for a key: only plain text
   }
 
@@ -357,6 +364,7 @@ export async function handleCallback(q: any) {
   const view = () => rpc("admin_view");
   const id = Number(arg);
   if (action.startsWith("kb")) return kbCallback(q, data.split(":").slice(1));
+  if (action === "au") return autoCallback(q, data.split(":").slice(2));
 
   switch (action) {
     case "p":
