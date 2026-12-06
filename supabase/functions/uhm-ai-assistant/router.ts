@@ -3,6 +3,8 @@
 //   • "ai:*" buttons and admin private messages (/ai, add-key session, pasted keys)
 //   • group questions: reply to the bot's message / tag @UHM009_BOT
 //   • knowledge base: /learn by group admins, 👍/👎 under answers ("ai:fb:*", anyone)
+//   • 👍/👎 under automatic answers ("ai:af:*", anyone; the answers themselves come from
+//     the cron job — see auto.ts)
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
 // is not held up by the AI provider.
 import { isGroupChat } from "../_shared/chat.ts";
@@ -11,6 +13,7 @@ import { handleAdminMessage, handleCallback } from "./admin.ts";
 import { answerGroup, groupTrigger } from "./group.ts";
 import { background } from "./background.ts";
 import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
+import { autoFeedback } from "./auto.ts";
 
 export { background };
 
@@ -20,6 +23,10 @@ export async function handleUpdate(u: any): Promise<boolean> {
 
   if (typeof q?.data === "string" && q.data.startsWith("ai:fb:")) {
     await feedbackCallback(q);
+    return true;
+  }
+  if (typeof q?.data === "string" && q.data.startsWith("ai:af:")) {
+    await autoFeedback(q);
     return true;
   }
   if (typeof q?.data === "string" && q.data.startsWith("ai:")) {

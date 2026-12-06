@@ -3,6 +3,11 @@
 //   • the knowledge base is due (interval passed, assistant idle) → learn from the group's
 //     recent conversations, after the response (the run can take a minute or two);
 //   • new / edited cards without an embedding → make them (semantic search).
+// Cron job uhm-ai-auto-tick ({"auto":true}, every 10 s when uhm_ai_auto_due()):
+//   • automatic answers in the knowledge-base group (auto.ts), after the response.
+// {"trial":true}: the automatic answers tried on the group's history (auto_trial.ts).
+import { runAuto } from "./auto.ts";
+import { runTrial } from "./auto_trial.ts";
 import { background } from "./background.ts";
 import { rpc, sendGroup } from "./clients.ts";
 import { runKnowledge } from "./kb_learn.ts";
@@ -29,6 +34,19 @@ export async function runJob() {
     });
   }
   return { ...waiting, knowledge, embeddings: !!vectors };
+}
+
+export async function runAutoJob() {
+  await background(() => runAuto());
+  return { auto: true };
+}
+
+/** {"trial": true, "hours"?: n, "ai"?: n} — the trial on history; the report goes to the admins. */
+export async function runTrialJob(body: any) {
+  const hours = Math.min(Math.max(Number(body?.hours) || 24 * 7, 1), 24 * 14);
+  const ai = Math.min(Math.max(Number(body?.ai ?? 20) || 0, 0), 40);
+  await background(() => runTrial({ hours, ai }));
+  return { trial: true, hours, ai };
 }
 
 async function notifyWaiting() {

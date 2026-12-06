@@ -51,7 +51,8 @@
 │   ├── ADDING_FEATURES.md            ← دستورالعمل گام‌به‌گام افزودن دستور، دکمه، تابع، کرون، Migration
 │   ├── QUIZ_BANK.md                  ← بانک سوال کوییز: ۸ موضوع × ۳ سطح، افزودن سوال، مجوز OpenTDB
 │   ├── AI_ASSISTANT.md               ← دستیار هوشمند: مخزن کلید چندسرویسه، پنل /ai، سقف‌ها، صف انتظار
-│   └── AI_KNOWLEDGE.md               ← دانشنامه‌ی گروه: یادگیری از گفت‌وگوها، /learn، جواب از کارت‌ها
+│   ├── AI_KNOWLEDGE.md               ← دانشنامه‌ی گروه: یادگیری از گفت‌وگوها، /learn، جواب از کارت‌ها
+│   └── AI_AUTO_ANSWER.md             ← جواب خودکار در گروه دانشنامه: بدون تگ، فقط وقتی مطمئنه، جواب‌های آماده
 ├── content/quiz/                     ← ✏️ سوال‌های کوییز به‌صورت JSON (۸ فایل، ۷۳۶ سوال)
 ├── scripts/
 │   ├── new_function.ts               ← ساخت تابع جدید با ساختار استاندارد + تست (deno task new-function)
@@ -199,6 +200,7 @@ flowchart TD
 | `/daily` | چالش روزانه |
 | `/medals` | مدال‌ها |
 | ریپلای روی پیام ربات / تگ `@UHM009_BOT` | 🤖 دستیار هوشمند: جواب سوال درباره‌ی بازی‌ها و دستورها (هر نفر ۵ و هر گروه ۴۰ سوال در روز) و مشکلات Assetto Corsa از دانشنامه‌ی گروه — [جزئیات](docs/AI_ASSISTANT.md)، [دانشنامه](docs/AI_KNOWLEDGE.md) |
+| سوال بدون تگ ربات در گروه دانشنامه (تگ / ریپلای ادمین یا بدون تگ)، «پک بده»، «لینک ترافیک» | 🙋 جواب خودکار: فقط با کارت مطمئن و بعد از ۶۰ ثانیه صبر برای ادمین؛ درخواست‌های پرتکرار فوراً جواب آماده می‌گیرن — [جزئیات](docs/AI_AUTO_ANSWER.md) |
 | `/learn` (فقط ادمین‌های گروه) | 📚 یاد دادن راه‌حل به ربات: ریپلای روی سوال یا جواب، یا `مشکل :: راه‌حل` |
 | `/guide` ، `/help` ، `/pin` | راهنما و پین کردن آن («پین راهنما»، «راهنمای بازی») |
 
@@ -311,6 +313,7 @@ flowchart TD
 | کوییز موضوعی (۵ دسامبر ۲۰۲۶) | `uhm_quiz_topics_functions`, `uhm_quiz_topics_data`, `uhm_quiz_topics_grants` — [جزئیات](docs/QUIZ_BANK.md) |
 | دستیار هوشمند | `uhm_ai_assistant`, `uhm_ai_assistant_cron` — [جزئیات](docs/AI_ASSISTANT.md) |
 | دانشنامه‌ی گروه | `uhm_ai_knowledge`, `uhm_ai_knowledge_cron` — [جزئیات](docs/AI_KNOWLEDGE.md) |
+| جواب خودکار | `uhm_ai_auto_answer`, `uhm_ai_auto_answer_cron` — [جزئیات](docs/AI_AUTO_ANSWER.md) |
 
 </details>
 

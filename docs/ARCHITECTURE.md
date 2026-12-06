@@ -43,6 +43,8 @@ Telegram
 | `uhm-wordchain-service` (`scheduler.ts`) | مراحل مسابقه، اعلام نتیجه‌ها، پایان دوئل‌ها | هر ۵ ثانیه (اگر سررسید دارد) + هر دقیقه |
 | `uhm-telegram-booking` (`jobs.ts`) | انقضای درخواست‌ها و یادآوری | `?job=1` + `x-uhm-job-secret` |
 | `uhm-panel` (`side.ts`) | هشدار جواب‌های مشکوک به ادمین‌ها، یادآوری اعلام برنده‌های هفته | هر ۳۰ ثانیه (اگر `uhm_panel_has_work`) |
+| `uhm-ai-assistant` (`job.ts`) | تگ کردن صف انتظار، یادگیری دانشنامه، بردار کارت‌ها | هر دقیقه (اگر `uhm_ai_has_work`) |
+| `uhm-ai-assistant` (`auto.ts`) | جواب خودکار در گروه دانشنامه (`{"auto":true}`) | هر ۱۰ ثانیه (اگر `uhm_ai_auto_due`) |
 
 متن دقیق همه‌ی کرون‌جاب‌ها در `supabase/snapshots/cron_jobs.sql` است.
 
