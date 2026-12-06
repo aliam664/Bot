@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>پنل مدیران</title>
+    <link rel="preload" href="./fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>
+    // Paint the right theme before the first frame (no flash).
+    (function () {
+      var w = window.Telegram && window.Telegram.WebApp;
+      var light = w && w.initData ? w.colorScheme === "light" : matchMedia("(prefers-color-scheme: light)").matches;
+      if (light) document.documentElement.classList.add("light");
+    })();
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <div class="gate">
+        <div>
+          <div class="logo">🛡</div>
+          <div class="muted">در حال باز کردن پنل…</div>
+        </div>
+      </div>
+    </div>
+    <noscript><div class="gate">برای پنل باید جاوااسکریپت روشن باشد.</div></noscript>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

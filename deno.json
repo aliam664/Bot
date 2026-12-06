@@ -24,20 +24,24 @@
       "supabase/functions/",
       "tests/",
       "scripts/",
+      "panel/",
       "deno.json"
     ],
     "exclude": [
-      "supabase/live/"
+      "supabase/live/",
+      "panel/vendor/"
     ]
   },
   "lint": {
     "include": [
       "supabase/functions/",
       "tests/",
-      "scripts/"
+      "scripts/",
+      "panel/"
     ],
     "exclude": [
-      "supabase/live/"
+      "supabase/live/",
+      "panel/vendor/"
     ],
     "rules": {
       "exclude": [

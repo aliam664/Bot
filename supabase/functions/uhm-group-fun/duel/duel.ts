@@ -1,5 +1,6 @@
 // Duel flow: create, accept/decline, room moves ("duel:*" callbacks).
 import { isGroupChat } from "../../_shared/chat.ts";
+import { blocked, blockText, gate, noticeBanned } from "../../_shared/gate.ts";
 import { faNum, playerName } from "../../_shared/text.ts";
 import { answer, duelRpc, enqueueCleanup, extendCleanup, syncMember, tg } from "../clients.ts";
 import { parseId } from "../config.ts";
@@ -47,6 +48,14 @@ export async function duelStart(m: any, parsed: any) {
       chat_id: chat,
       text: "برای شروع دوئل شرطی، روی پیام حریفت ریپلای بزن و بنویس «دوئل» یا تگش کن (مثلاً: دوئل @username 25).",
     });
+    return;
+  }
+
+  const g = await gate(chat, m.from.id, "duel");
+  const why = blocked(g);
+  if (why === "banned") return await noticeBanned(chat, m.from.id, g!);
+  if (why) {
+    await tg("sendMessage", { chat_id: chat, text: blockText(why, g!, "duel") });
     return;
   }
 
@@ -152,6 +161,11 @@ export async function duelCallback(q: any) {
     const id = parseId(parts[2]);
     const act = parts[3] || "";
     if (!id || !["accept", "decline", "cancel"].includes(act)) return await answer(q);
+    if (act === "accept") {
+      const g = await gate(chat, q.from.id, "duel");
+      const why = blocked(g);
+      if (why) return await answer(q, blockText(why, g!, "duel"), true);
+    }
 
     const r = await duelRpc("respond", {
       p_id: id,

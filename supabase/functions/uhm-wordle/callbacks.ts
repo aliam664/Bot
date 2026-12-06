@@ -3,7 +3,7 @@ import { isGroupChat } from "../_shared/chat.ts";
 import { WEBHOOK_SECRET } from "../_shared/env.ts";
 import { quiet, tg } from "./clients.ts";
 import { forward } from "./forward.ts";
-import { start } from "./game.ts";
+import { panelBlock, start } from "./game.ts";
 import { threadOf, Z } from "./text.ts";
 
 export async function wdCallback(q: any) {
@@ -23,7 +23,12 @@ export async function wdCallback(q: any) {
       q.from,
       data === "wd:ladder" ? "ladder" : "classic",
       data === "wd:ladder" ? null : 5,
+      true,
     );
+    if (r === "panel") {
+      await ans((await panelBlock(chat, q.from.id))?.text || "", true);
+      return;
+    }
     await ans(
       r === "ok"
         ? Z`وردل شروع شد! کلمه~ها رو تو گروه تایپ کنین 🟩`
