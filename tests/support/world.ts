@@ -56,6 +56,11 @@ export interface Scenario {
   /** Fixed wall clock for this scenario (ISO). */
   now?: string;
   seed?: number;
+  /**
+   * Intentional behaviour change that is not deployed yet (what changed). gate_parity_test.ts skips
+   * the scenario while its slug is in tests/parity-pending.json; after the deploy it is compared again.
+   */
+  changes?: string;
 }
 
 export interface TraceEntry {

@@ -6,8 +6,8 @@ export const BOT_ID_TEXT = BOT_TOKEN.includes(":") ? BOT_TOKEN.split(":")[0] : "
 export const parseId = (x: unknown) => (/^[0-9]{1,16}$/.test(String(x)) ? Number(x) : null);
 
 export const CMD_CLEANUP =
-  /^\/(start|dooz|rank|mystats|doozrules|quiz|word|either|number|score|daily|duel|guide|help|pin)(?:@UHM009_BOT)?(?:\s|$)/i;
-export const CMD_FUN = /^\/(quiz|word|either|number|score|daily|guide|help|pin)(?:@UHM009_BOT)?(?:\s|$)/i;
+  /^\/(start|dooz|rank|mystats|doozrules|quiz|word|either|number|score|daily|duel|guide|help|pin|clean)(?:@UHM009_BOT)?(?:\s|$)/i;
+export const CMD_FUN = /^\/(quiz|word|either|number|score|daily|guide|help|pin|clean)(?:@UHM009_BOT)?(?:\s|$)/i;
 
 export const GROUP_COMMANDS = [
   { command: "duel", description: "دوئل و شرط‌بندی دو نفره (با ریپلای یا تگ)" },

@@ -352,14 +352,120 @@ export const scenarios: Scenario[] = [
   S("duel number guess", T(groupMsg("1234")), {
     db: { "rpc:uhm_duel_number_guess": { duel: duels.number_play, finished: true } },
   }),
+  // number code game + tidy game chat (uhm_clean_number_guess: reaction, deletes, moving the card)
   S("fun number guess", T(groupMsg("4321")), {
+    changes: "tidy game chat",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_fun_guess": { round: rounds.number_won },
+      "rpc:uhm_clean_number_guess": {
+        round: rounds.number_won,
+        win: true,
+        reaction: "🏆",
+        delete: [701, 702, 703],
+        card: 4242,
+        relocate: false,
+      },
     },
   }),
   S("fun number guess open", T(groupMsg("4320")), {
-    db: { "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }], "rpc:uhm_fun_guess": { round: rounds.number_open } },
+    changes: "tidy game chat",
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_fun_guess": { round: rounds.number_open },
+      "rpc:uhm_clean_number_guess": {
+        round: rounds.number_open,
+        reaction: "🔥",
+        delete: [690],
+        card: 4242,
+        relocate: false,
+      },
+    },
+  }),
+  S("fun number guess, nothing to delete", T(groupMsg("4322")), {
+    changes: "tidy game chat",
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "🗿", delete: [], card: 4242 },
+    },
+  }),
+  S("fun number guess duplicate -> 👀 only", T(groupMsg("4323")), {
+    changes: "tidy game chat",
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_clean_number_guess": { error: "dup", reaction: "👀" },
+    },
+  }),
+  S("fun number guess moves the card down", T(groupMsg("4324")), {
+    changes: "tidy game chat",
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_clean_number_guess": {
+        round: rounds.number_open,
+        reaction: "⚡",
+        delete: [],
+        card: 4242,
+        relocate: true,
+      },
+      "rpc:uhm_clean_number_move": true,
+    },
+  }),
+  S("fun number guess, card already moved by another guess", T(groupMsg("4325")), {
+    changes: "tidy game chat",
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_clean_number_guess": {
+        round: rounds.number_won,
+        reaction: "🏆",
+        delete: [],
+        card: 4242,
+        relocate: true,
+      },
+      "rpc:uhm_clean_number_move": false,
+    },
+  }),
+  S("fun number guess, reaction fails", T(groupMsg("4326")), {
+    changes: "tidy game chat",
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "🗿", delete: [5], card: 4242 },
+    },
+    tg: {
+      setMessageReaction: { __status: 400, __body: { ok: false, description: "Bad Request: REACTION_INVALID" } },
+      deleteMessages: { __status: 400, __body: { ok: false, description: "Bad Request: message can't be deleted" } },
+    },
+  }),
+  // /clean: tidy game chat setting (group admins + bot admins)
+  S("/clean by a group admin", T(groupMsg("/clean")), {
+    changes: "tidy game chat",
+    db: { "rpc:uhm_panel_settings_get": { disabled: [], clean: { number: "last5", wordle: "best3" } } },
+    tg: { getChatMember: { status: "administrator" } },
+  }),
+  S("/clean by a member -> refused", T(groupMsg("/clean@UHM009_BOT")), {
+    changes: "tidy game chat",
+    tg: { getChatMember: { status: "member" } },
+  }),
+  S("fun:clean set by an admin", T(callback("fun:clean:number:off")), {
+    changes: "tidy game chat",
+    db: {
+      "rpc:uhm_panel_set_clean": { ok: true, audit_id: 9, settings: { clean: { number: "off", wordle: "best3" } } },
+    },
+    tg: { getChatMember: { status: "creator" } },
+  }),
+  S("fun:clean unchanged", T(callback("fun:clean:wordle:best3")), {
+    changes: "tidy game chat",
+    db: { "rpc:uhm_panel_set_clean": { ok: true, unchanged: true, settings: {} } },
+    tg: { getChatMember: { status: "administrator" } },
+  }),
+  S("fun:clean by a member -> alert", T(callback("fun:clean:number:off")), {
+    changes: "tidy game chat",
+    tg: { getChatMember: { status: "member" } },
+  }),
+  S("fun:clean bad game", T(callback("fun:clean:chess:off")), { changes: "tidy game chat" }),
+  S("fun:clean db error", T(callback("fun:clean:number:last5")), {
+    changes: "tidy game chat",
+    db: { "rpc:uhm_panel_set_clean": { __status: 500, __body: { message: "boom" } } },
+    tg: { getChatMember: { status: "administrator" } },
   }),
   S("number with no game -> forward", T(groupMsg("5555")), { db: { "GET uhm_fun_rounds": [] } }),
   S("short number with no stake -> forward", T(groupMsg("12"))),

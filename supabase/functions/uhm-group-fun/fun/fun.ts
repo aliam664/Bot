@@ -4,7 +4,20 @@ import { FUN_ALPHABET } from "../../_shared/games.ts";
 import { blocked, blockText, gate, noticeBanned } from "../../_shared/gate.ts";
 import { button, keyboard } from "../../_shared/keyboard.ts";
 import { enDigits, faNum, playerName } from "../../_shared/text.ts";
-import { answer, db, duelRpc, enqueueCleanup, extendCleanup, funRpc, syncMember, tg } from "../clients.ts";
+import {
+  answer,
+  cleanRpc,
+  db,
+  deleteMessages,
+  duelRpc,
+  enqueueCleanup,
+  extendCleanup,
+  funRpc,
+  quiet,
+  react,
+  syncMember,
+  tg,
+} from "../clients.ts";
 import { parseId } from "../config.ts";
 import { duelErrorText } from "../duel/duel.ts";
 import { duelView } from "../duel/render.ts";
@@ -19,6 +32,7 @@ import {
   quizTopicMenu,
 } from "./quiz_topics.ts";
 import { ensureGroupGuide } from "../guide.ts";
+import { cleanCallback } from "./clean.ts";
 
 const FUN_KINDS = ["quiz", "word", "number", "either"];
 
@@ -221,6 +235,26 @@ export async function funDaily(chat: number, user: any) {
   if (sent?.message_id) await extendCleanup(chat, sent.message_id, 10);
 }
 
+/** Edit the number card in place; returns its message id. */
+async function editNumberCard(chat: number, card: number, view: any): Promise<number> {
+  try {
+    await tg("editMessageText", { chat_id: chat, message_id: card, ...funView(view) });
+  } catch (_) { /* best effort */ }
+  return card;
+}
+
+/**
+ * The card drifted too far up: send it again at the bottom, point the round at it, delete the old one.
+ * If another guess moved it at the same moment, our copy is deleted instead.
+ */
+async function moveNumberCard(chat: number, round: number, old: number, view: any): Promise<number> {
+  const sent = await quiet(tg("sendMessage", { chat_id: chat, ...funView(view), disable_notification: true }));
+  if (!sent?.message_id) return editNumberCard(chat, old, view);
+  const moved = await quiet(cleanRpc("number_move", { p_id: round, p_chat: chat, p_old: old, p_new: sent.message_id }));
+  await quiet(tg("deleteMessage", { chat_id: chat, message_id: moved === true ? old : sent.message_id }));
+  return moved === true ? sent.message_id : 0;
+}
+
 export async function handleNumericInputs(m: any): Promise<boolean> {
   const raw = enDigits(String(m.text || "").trim());
   if (!/^\d{1,7}$/.test(raw)) return false;
@@ -282,27 +316,29 @@ export async function handleNumericInputs(m: any): Promise<boolean> {
     await noticeBanned(m.chat.id, m.from.id, g); // the guess is ignored; only the player is told
     return true;
   }
-  const r = await funRpc("guess", {
+  // uhm_clean_number_guess = scoring (uhm_fun_guess) + reaction + which guess messages go (the group's
+  // tidy mode: 3 latest + best / 5 latest / off) + whether the card should move down.
+  const r = await cleanRpc("number_guess", {
     p_id: round.id,
     p_chat: m.chat.id,
-    p_msg: round.message_id,
     p_user: m.from.id,
     p_name: playerName(m.from),
     p_guess: raw,
+    p_msg: m.message_id,
   });
-
-  if (r?.round) {
-    try {
-      await tg("editMessageText", {
-        chat_id: m.chat.id,
-        message_id: round.message_id,
-        ...funView(r.round),
-      });
-      if (r.round.state !== "open") {
-        await extendCleanup(m.chat.id, round.message_id, 15);
-      }
-    } catch (_) { /* best effort */ }
+  if (r?.error === "dup") {
+    await react(m.chat.id, m.message_id, "👀"); // somebody already tried this code; not counted
+    return true;
   }
+  if (!r?.round) return true;
+
+  const card = Number(r.card || round.message_id);
+  const [, , shown] = await Promise.all([
+    react(m.chat.id, m.message_id, r.reaction),
+    deleteMessages(m.chat.id, r.delete),
+    r.relocate ? moveNumberCard(m.chat.id, round.id, card, r.round) : editNumberCard(m.chat.id, card, r.round),
+  ]);
+  if (r.round.state !== "open" && shown) await extendCleanup(m.chat.id, shown, 15);
   return true;
 }
 
@@ -316,6 +352,11 @@ export async function funCallback(q: any) {
   await syncMember(chat, q.from);
   const parts = String(q.data || "").split(":");
   const act = parts[1];
+
+  if (act === "clean") {
+    await cleanCallback(q, parts);
+    return;
+  }
 
   if (act === "next" && parts[2] === "random") {
     const res = await funStart(chat, q.from, "random");

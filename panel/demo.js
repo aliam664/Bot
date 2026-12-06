@@ -30,7 +30,13 @@ function weekStart(ref = now()) {
 }
 
 const state = {
-  settings: { disabled: [], quiet_until: null, multiplier: 1, multiplier_until: null },
+  settings: {
+    disabled: [],
+    quiet_until: null,
+    multiplier: 1,
+    multiplier_until: null,
+    clean: { number: "best3", wordle: "best3" },
+  },
   audit: [],
   bans: [],
   notes: [],
@@ -473,6 +479,9 @@ export async function call(op, a = {}) {
       state.settings.disabled = [...d];
       return { ok: true, audit_id: log("set_game", { game: a.game }), settings: state.settings };
     }
+    case "set_clean":
+      state.settings.clean = { ...state.settings.clean, [a.game]: a.mode };
+      return { ok: true, audit_id: log("clean", { game: a.game }), settings: state.settings };
     case "set_quiet":
       state.settings.quiet_until = a.minutes ? iso(now() + a.minutes * 60e3) : null;
       return { ok: true, audit_id: log("quiet", {}), settings: state.settings };
