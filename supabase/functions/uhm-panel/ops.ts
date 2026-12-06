@@ -8,6 +8,8 @@ import { dangerSummary } from "./text.ts";
 type Args = Record<string, unknown>;
 type Op = (a: Args, admin: PanelUser) => Promise<unknown>;
 
+const CLEAN_GAMES = ["number", "wordle"];
+const CLEAN_MODES = ["best3", "last5", "off"];
 const KINDS = ["wordle", "quiz", "number", "word", "either", "dooz", "duel", "race", "chain"];
 
 // ── argument helpers (bad input → 400 bad_args) ─────────────────────────────
@@ -142,6 +144,12 @@ export const OPS: Record<string, Op> = {
     const h = Number(a.hours);
     if (!Number.isFinite(f) || !Number.isFinite(h)) throw new PanelError("bad_factor");
     return rpc("set_multiplier", { p_chat: chatOf(a), p_factor: f, p_hours: h, ...who(admin) });
+  },
+  // tidy game chat (docs/TIDY_GAMES.md): which guess messages stay while a game runs
+  set_clean: (a, admin) => {
+    if (!CLEAN_GAMES.includes(String(a.game))) throw new PanelError("bad_game");
+    if (!CLEAN_MODES.includes(String(a.mode))) throw new PanelError("bad_mode");
+    return rpc("set_clean", { p_chat: chatOf(a), p_game: String(a.game), p_mode: String(a.mode), ...who(admin) });
   },
   undo: (a, admin) => rpc("undo", { p_audit: idOf(a, "audit_id"), ...who(admin) }),
   note_add: (a, admin) =>

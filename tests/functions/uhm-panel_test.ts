@@ -115,6 +115,26 @@ Deno.test("points: completely silent — nobody is told, the admin is logged by 
   assertEquals(telegramCalls(t).length, 0);
 });
 
+Deno.test("set_clean: tidy game chat mode per game, quietly (not a sensitive action)", async () => {
+  const t = await call({ op: "set_clean", chat: CHAT, game: "number", mode: "last5" }, {
+    db: { "rpc:uhm_panel_set_clean": { ok: true, audit_id: 5, settings: { clean: { number: "last5" } } } },
+  });
+  assertEquals(json(t).data.audit_id, 5);
+  assertEquals(rpcBody(t, "set_clean"), {
+    p_chat: CHAT,
+    p_game: "number",
+    p_mode: "last5",
+    p_admin: 111,
+    p_admin_name: "Sara Admin",
+  });
+  assertEquals(telegramCalls(t).length, 0, "other admins are not bothered");
+  for (const bad of [{ game: "chess", mode: "off" }, { game: "wordle", mode: "all" }]) {
+    const b = await call({ op: "set_clean", chat: CHAT, ...bad });
+    assertEquals(response(b).status, 400);
+    assertEquals(dbCalls(b).filter((c) => c.path.includes("set_clean")).length, 0);
+  }
+});
+
 Deno.test("sensitive actions are announced to the OTHER admins only (never to players)", async () => {
   const t = await call({ op: "void", chat: CHAT, kind: "quiz", id: 44, reason: "باگ" }, {
     db: { "rpc:uhm_panel_void": { ok: true, audit_id: 3, total: 12, users: 4, chat_id: CHAT } },

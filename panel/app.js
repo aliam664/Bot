@@ -35,6 +35,8 @@ const gvar = (g) => `--g: var(--g-${GAMES[g] ? g : "admin"})`;
 
 const WD_MODES = { classic: "کلاسیک", twin: "دوقلو", blitz: "سرعتی", ladder: "پلکانی", custom: "کلمه‌ی دلخواه" };
 const DUEL_ROOMS = { dice: "🎲 تاس", rps: "✊ سنگ‌کاغذ‌قیچی", dooz: "⭕ دوز", quiz: "🧠 کوییز", number: "🔢 عدد" };
+const CLEAN_GAMES = [["number", "🔢 کد ۴ رقمی"], ["wordle", "🟩 وردل"]];
+const CLEAN_MODES = [["best3", "۳ آخر + بهترین"], ["last5", "۵ آخر"], ["off", "خاموش"]];
 const ACTIONS = {
   points: "امتیاز",
   bulk_points: "جایزه‌ی گروهی",
@@ -45,6 +47,7 @@ const ACTIONS = {
   set_game: "روشن/خاموش بازی",
   quiet: "حالت سکوت",
   multiplier: "ضریب امتیاز",
+  clean: "مرتب‌سازی پیام بازی",
   close: "بستن بازی",
   undo: "برگشت",
   warn: "اخطار",
@@ -1420,6 +1423,22 @@ function ManageTab() {
                   ok: "ضریب فعال شد",
                 })}>فعال کن</button>
             `}
+        </div>
+
+      <div class="card">
+          <div class="between"><b>🧹 مرتب نگه داشتن گروه</b><span class="chip">موقع بازی</span></div>
+          <p class="muted" style="font-size:12.5px;margin:6px 0 10px">حدس‌های قدیمی پاک می‌شوند تا گروه شلوغ نشود؛ پیام‌های عادی دست نمی‌خورند. ادمین‌های گروه هم با /clean می‌توانند عوضش کنند.</p>
+          ${CLEAN_GAMES.map(([g, label]) =>
+            html`
+              <div class="muted" style="font-size:12.5px;margin:8px 0 6px">${label}</div>
+              <${Pick} value=${st.clean?.[g] || "best3"} onChange=${(v) =>
+                v !== (st.clean?.[g] || "best3") && !busy &&
+                run("set_clean", { game: g, mode: v }, {
+                  ok: `${label}: ${CLEAN_MODES.find((m) => m[0] === v)[1]}`,
+                })} options=${CLEAN_MODES} />
+            `
+          )}
+          <p class="muted" style="font-size:12px;margin:10px 0 0">۳ آخر + بهترین = ۳ حدس آخر و بهترین سرنخ (همیشه ۴ پیام) · ۵ آخر = فقط ۵ حدس آخر · خاموش = زود پاک نمی‌شوند</p>
         </div>
 
       <${Section} title="🎮 بازی‌ها" sub="خاموش = کسی نمی‌تواند شروعش کند">
