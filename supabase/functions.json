@@ -57,13 +57,13 @@
   {
     "slug": "uhm-group-fun",
     "name": "uhm-group-fun",
-    "version": 17,
+    "version": 18,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_17/source/supabase/functions/uhm-group-fun/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_18/source/supabase/functions/uhm-group-fun/index.ts",
     "created_at": 1796225883241,
-    "updated_at": 1796548869630
+    "updated_at": 1796551909691
   },
   {
     "slug": "uhm-idle-cleanup",
@@ -90,13 +90,13 @@
   {
     "slug": "uhm-panel",
     "name": "uhm-panel",
-    "version": 1,
+    "version": 2,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c5b087a4-812d-4982-95f1-54758f5e0158_1/source/supabase/functions/uhm-panel/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c5b087a4-812d-4982-95f1-54758f5e0158_2/source/supabase/functions/uhm-panel/index.ts",
     "created_at": 1796548874906,
-    "updated_at": 1796548874906
+    "updated_at": 1796551911300
   },
   {
     "slug": "uhm-rank-tags",

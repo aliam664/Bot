@@ -18,6 +18,10 @@ export const funRpc = (n: string, b: Record<string, unknown> = {}) =>
 export const duelRpc = (n: string, b: Record<string, unknown> = {}) =>
   db(`rpc/uhm_duel_${n}`, { method: "POST", body: b });
 
+/** Tidy game chat (uhm_clean_*): which guess messages stay, reactions, the clean mode setting. */
+export const cleanRpc = (n: string, b: Record<string, unknown> = {}) =>
+  db(`rpc/uhm_clean_${n}`, { method: "POST", body: b });
+
 export async function syncMember(chat: number, user: any) {
   if (!user?.id || user.is_bot || chat >= 0) return;
   try {
@@ -63,6 +67,33 @@ export async function tg(
     await enqueueCleanup(Number(body.chat_id), data.result.message_id, data.result.date, "bot");
   }
   return data.result;
+}
+
+/** Best-effort Telegram call (reactions, deletes): failures are logged by tg() and ignored. */
+export async function quiet<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** React to a player's message; 🏆 gets the big animation. */
+export function react(chat: number, msg: number, emoji: string) {
+  if (!emoji || !msg) return Promise.resolve(null);
+  return quiet(tg("setMessageReaction", {
+    chat_id: chat,
+    message_id: msg,
+    reaction: [{ type: "emoji", emoji }],
+    is_big: emoji === "🏆",
+  }));
+}
+
+/** Delete group messages (up to 100 per call). */
+export function deleteMessages(chat: number, ids: unknown) {
+  const list = Array.isArray(ids) ? ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [];
+  if (!list.length) return Promise.resolve(null);
+  return quiet(tg("deleteMessages", { chat_id: chat, message_ids: list.slice(0, 100) }));
 }
 
 export async function answer(q: any, text = "", show_alert = false) {
