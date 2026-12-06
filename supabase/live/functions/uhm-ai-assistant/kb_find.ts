@@ -33,23 +33,36 @@ export async function wordSearch(question: string, status = "approved", limit = 
   return { rev: Number(r?.rev || 0), cards: scoreCards(words, r?.items || []), words };
 }
 
+export type SimCard = Card & { sim: number };
+
+/** Nearest cards to an already made question vector (null = the search failed). */
+export async function nearestCards(
+  vec: number[],
+  model: string,
+  status = "approved",
+  limit = CARDS_PER_ANSWER,
+  min = SEM_MIN,
+): Promise<SimCard[] | null> {
+  const r = await rpc("kb_semantic", {
+    p_vec: vec,
+    p_model: model,
+    p_limit: limit,
+    p_min: min,
+    p_status: status,
+  }).catch(() => null);
+  return r ? (r.items || []).map((c: any) => ({ ...c, sim: Number(c.sim) || 0 })) : null;
+}
+
 /** Nearest cards by meaning (null = semantic search unavailable). */
 export async function meaningSearch(
   question: string,
   status = "approved",
   limit = CARDS_PER_ANSWER,
   min = SEM_MIN,
-): Promise<(Card & { sim: number })[] | null> {
+): Promise<SimCard[] | null> {
   const e = await embed([question]);
   if (!e?.vectors[0]) return null;
-  const r = await rpc("kb_semantic", {
-    p_vec: e.vectors[0],
-    p_model: e.model,
-    p_limit: limit,
-    p_min: min,
-    p_status: status,
-  }).catch(() => null);
-  return r ? (r.items || []).map((c: any) => ({ ...c, sim: Number(c.sim) || 0 })) : null;
+  return nearestCards(e.vectors[0], e.model, status, limit, min);
 }
 
 /** Candidates for one question: by meaning, then by words; at most CARDS_PER_ANSWER. */

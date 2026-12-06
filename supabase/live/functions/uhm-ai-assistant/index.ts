@@ -3,7 +3,8 @@
 //     pool of free AI provider keys (Gemini, Groq, OpenRouter, Cloudflare Workers AI)
 //   • private: /ai admin panel — add keys (auto-detected, validated, stored in Vault),
 //     key status, how-to-get-a-key guides, daily limits
-//   • cron: tags waiting users when answering is possible again
+//   • cron: tags waiting users when answering is possible again, learns the knowledge base
+//   • cron {"auto":true} (every 10 s when due): automatic answers in the knowledge-base group
 // Called by uhm-group-fun with the Telegram update; answers {handled: boolean}.
 import { BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
 import {
@@ -14,7 +15,7 @@ import {
   unauthorized,
   WEBHOOK_HEADER,
 } from "../_shared/http.ts";
-import { runJob } from "./job.ts";
+import { runAutoJob, runJob, runTrialJob } from "./job.ts";
 import { handleUpdate } from "./router.ts";
 
 Deno.serve(async (req) => {
@@ -22,7 +23,10 @@ Deno.serve(async (req) => {
   if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !BOT_TOKEN || !WEBHOOK_SECRET) return notConfigured();
 
   if (JOB_SECRET && req.headers.get(JOB_HEADER) === JOB_SECRET) {
+    const body = await req.json().catch(() => null);
     try {
+      if (body?.auto === true) return Response.json(await runAutoJob());
+      if (body?.trial === true) return Response.json(await runTrialJob(body));
       return Response.json(await runJob());
     } catch (e) {
       console.error("ai job failure", String(e));
