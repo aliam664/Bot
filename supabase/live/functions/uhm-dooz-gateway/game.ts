@@ -1,4 +1,5 @@
 // Game lifecycle: create, post + attach the board message, refresh the board.
+import { type Block, blocked, blockText, type Gate, gate, noticeBanned } from "../_shared/gate.ts";
 import { faNum, playerName } from "../_shared/text.ts";
 import { db, rpc, tg } from "./clients.ts";
 import { ratingDetails, renderGame } from "./render.ts";
@@ -51,7 +52,19 @@ export async function sendAndAttachGame(chat: number, g: any) {
   }
 }
 
+/** Admin panel rules (dooz off, quiet mode, panel ban) for starting or joining a game. */
+export async function doozBlock(chat: number, user: number): Promise<{ why: Block; g: Gate; text: string } | null> {
+  const g = await gate(chat, user, "dooz");
+  const why = blocked(g);
+  return why ? { why, g: g!, text: blockText(why, g!, "dooz") } : null;
+}
+
 export async function createGame(chat: number, user: any, targetUser?: any, stake = 0) {
+  const block = await doozBlock(chat, user.id);
+  if (block) {
+    if (block.why === "banned") return await noticeBanned(chat, user.id, block.g);
+    return tg("sendMessage", { chat_id: chat, text: block.text });
+  }
   const targetId = targetUser?.id && !targetUser.is_bot && Number(targetUser.id) !== Number(user.id)
     ? Number(targetUser.id)
     : null;

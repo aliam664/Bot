@@ -1,5 +1,6 @@
 // pg_cron job: legacy chain, race stages, fun reveals, duel timeouts, auto guide, sparks.
 import { renderGuidePayload } from "../_shared/games.ts";
+import { blocked, gate, groupQuiet } from "../_shared/gate.ts";
 import { extendCleanup, queue, rpc, telegram } from "./clients.ts";
 import { renderFunCard, renderTerminalDuelCard } from "./fun_cards.ts";
 import { legacyJob } from "./legacy_chain.ts";
@@ -58,7 +59,8 @@ export async function processFunRevealsAndSparks() {
   if (new Date().getUTCSeconds() < 6) {
     try {
       const pendingGuide = await rpc("uhm_guide_pending_auto", { p_target_version: 1 });
-      if (pendingGuide?.chat_id) {
+      // Admin panel quiet mode: the guide waits (it is offered again on a later tick).
+      if (pendingGuide?.chat_id && !(await groupQuiet(Number(pendingGuide.chat_id)))) {
         const cid = Number(pendingGuide.chat_id);
         let msgId: number | null = null;
         let pinned = false;
@@ -97,7 +99,10 @@ export async function processFunRevealsAndSparks() {
 
     try {
       const spark = await rpc("uhm_claim_quiet_group_spark");
-      if (spark?.id && spark?.chat_id) {
+      // Admin panel: no sparks in quiet mode or for a game switched off — drop the claimed round.
+      if (spark?.id && spark?.chat_id && blocked(await gate(Number(spark.chat_id), 0, "fun", Number(spark.id)))) {
+        await rpc("uhm_fun_cancel_unattached", { p_id: spark.id, p_chat: spark.chat_id });
+      } else if (spark?.id && spark?.chat_id) {
         let sent: any;
         try {
           sent = await telegram("sendMessage", {

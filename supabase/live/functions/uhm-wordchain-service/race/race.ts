@@ -1,5 +1,6 @@
 // Speed word race (/chain): lobby buttons ("ad:race:*"), delivering stages, guesses.
 import { isGroupChat } from "../../_shared/chat.ts";
+import { blocked, blockText, gate, noticeBanned } from "../../_shared/gate.ts";
 import { faNum, playerName } from "../../_shared/text.ts";
 import { answer, queue, raceTrack, rpc, send, telegram } from "../clients.ts";
 import { legacyPlay } from "../legacy_chain.ts";
@@ -74,6 +75,9 @@ export async function deliver(id: number) {
 
 export async function startRace(chat: number, user: any, cmdMsgId?: number, cmdDate?: unknown) {
   if (cmdMsgId) await queue(chat, cmdMsgId, cmdDate, "command");
+  const rules = await gate(chat, user.id, "race");
+  const why = blocked(rules);
+  if (why) return { errorText: blockText(why, rules!, "race"), ban: why === "banned" ? rules : null };
   const g = await rpc("uhm_race_create", {
     p_chat: chat,
     p_user: user.id,
@@ -121,7 +125,9 @@ export async function startRace(chat: number, user: any, cmdMsgId?: number, cmdD
 
 export async function handleChainCommand(m: any) {
   const res = await startRace(m.chat.id, m.from, m.message_id, m.date);
-  if (res?.errorText) {
+  if (res?.ban) {
+    await noticeBanned(m.chat.id, m.from.id, res.ban); // only the player is told
+  } else if (res?.errorText) {
     await send(m.chat.id, res.errorText, m.message_id);
   }
 }
@@ -150,6 +156,15 @@ export async function handleRaceCallback(q: any) {
   if (!id || !["join", "ready", "start", "cancel"].includes(act)) {
     await answer(q);
     return;
+  }
+
+  if (act === "join" || act === "ready") {
+    const rules = await gate(chat, q.from.id, "race");
+    const why = blocked(rules);
+    if (why) {
+      await answer(q, blockText(why, rules!, "race"), true);
+      return;
+    }
   }
 
   const r = await rpc("uhm_race_lobby", {

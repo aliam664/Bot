@@ -14,7 +14,15 @@ import { ensureCommands } from "./commands.ts";
 import { CMD_CLEANUP, CMD_FUN } from "./config.ts";
 import { duelCallback, duelStart } from "./duel/duel.ts";
 import { parseDuelMessage } from "./duel/parse.ts";
-import { funCallback, funDaily, funQuizCommand, funScore, funStart, handleNumericInputs } from "./fun/fun.ts";
+import {
+  funCallback,
+  funDaily,
+  funQuizCommand,
+  funScore,
+  funStart,
+  handleNumericInputs,
+  sayStartError,
+} from "./fun/fun.ts";
 import { handleGuideCommand } from "./guide.ts";
 
 const DASHBOARD = "uhm-admin-dashboard";
@@ -151,8 +159,7 @@ export async function handleUpdate(u: any) {
       } else if (action === "quiz") {
         await funQuizCommand(m, txtTrim.slice(cmd[0].length));
       } else {
-        const res = await funStart(m.chat.id, m.from, action);
-        if (res?.errorText) await tg("sendMessage", { chat_id: m.chat.id, text: res.errorText });
+        await sayStartError(m.chat.id, m.from, await funStart(m.chat.id, m.from, action));
       }
       return;
     }

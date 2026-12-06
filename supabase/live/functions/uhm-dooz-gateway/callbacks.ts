@@ -3,7 +3,7 @@ import { isGroupChat } from "../_shared/chat.ts";
 import { button, keyboard } from "../_shared/keyboard.ts";
 import { faNum, playerName } from "../_shared/text.ts";
 import { answer, db, rpc, tg } from "./clients.ts";
-import { createGame, refresh, sendAndAttachGame } from "./game.ts";
+import { createGame, doozBlock, refresh, sendAndAttachGame } from "./game.ts";
 import { showRank, showRules } from "./standings.ts";
 
 export const parseId = (x: unknown) => (/^\d{1,16}$/.test(String(x)) ? Number(x) : null);
@@ -111,6 +111,14 @@ export async function handleCallback(q: any) {
       await tg("deleteMessage", { chat_id: chat, message_id: msg });
     } catch (_) { /* best effort */ }
     return;
+  }
+
+  if (action === "rematch" || action === "new" || action === "join") {
+    const block = await doozBlock(chat, q.from.id);
+    if (block) {
+      await answer(q, block.text, true);
+      return;
+    }
   }
 
   if (action === "rematch") {
