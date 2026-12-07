@@ -10,7 +10,7 @@ export async function ensureCommands() {
     const scope = { type: "all_group_chats" };
     const existing = await tg("getMyCommands", { scope }, { skipCleanup: true });
     const names = Array.isArray(existing) ? existing.map((c: any) => c.command) : [];
-    if (!names.includes("duel") || !names.includes("guide") || !names.includes("daily")) {
+    if (!names.includes("duel") || !names.includes("guide") || !names.includes("daily") || !names.includes("iq")) {
       await tg("setMyCommands", { scope, commands: GROUP_COMMANDS }, { skipCleanup: true });
     }
   } catch (_) {

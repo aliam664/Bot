@@ -1,9 +1,9 @@
-// Fun round cards (quiz, either, word, number) and the score / league card.
+// Fun round cards (quiz, either, word; the number card is in number_card.ts) and the score / league card.
 import { FUN_ALPHABET, splitBar } from "../../_shared/games.ts";
 import { button, keyboard } from "../../_shared/keyboard.ts";
 import { FA_DIGITS, faNum } from "../../_shared/text.ts";
-import { feedbackSquares } from "../config.ts";
 import { quizTag } from "./quiz_topics.ts";
+import { numberText } from "./number_card.ts";
 
 // ============================================================================
 // Group Fun Games & Leaderboards
@@ -109,48 +109,8 @@ export function funView(g: any) {
       text += noteBlock;
     }
   } else if (g.kind === "number") {
-    const gs: any[] = Array.isArray(g.guesses) ? g.guesses : [];
-    const shown = gs.slice(-9);
-    text = `UHM | کد ۴ رقمی${goldTag}\n━━━━━━━━━━━━━━\n\n`;
-
-    if (g.state === "open") {
-      if (gs.length === 0) {
-        text += `یه کد ۴ رقمی مخفی انتخاب شد (۰۰۰۰ تا ۹۹۹۹).\n` +
-          `همین‌جا تو گروه یه عدد ۴ رقمی بفرست؛ ریپلای لازم نیست.\n\n` +
-          `🟩 رقم و جای درست · 🟨 رقم درست، جای اشتباه · ⬜ نیست\n` +
-          `پیدا کردن کد +${faNum(6 * mult)} امتیاز داره (زیر ۴ حدس جایزه ویژه داره!).`;
-      } else {
-        text += `یه عدد ۴ رقمی بفرست (🟩 جای درست · 🟨 جای اشتباه)\n`;
-        if (g.best_guess && !shown.some((x) => x.digits === g.best_guess.digits && x.name === g.best_guess.name)) {
-          text += `\n📌 بهترین سرنخ: ${feedbackSquares(g.best_guess.squares)}  ${
-            faNum(String(g.best_guess.digits).split("").join(" "))
-          } · ${g.best_guess.name}\n`;
-        }
-        text += `\nآخرین حدس‌ها (${faNum(gs.length)} تلاش):\n` +
-          shown
-            .map((x) =>
-              `${feedbackSquares(x.squares)}  ${faNum(String(x.digits).split("").join(" "))}  ·  ${x.name || "بازیکن"}`
-            )
-            .join("\n");
-      }
-    } else {
-      if (shown.length > 0) {
-        text += shown
-          .slice(-6)
-          .map((x) =>
-            `${feedbackSquares(x.squares)}  ${faNum(String(x.digits).split("").join(" "))}  ·  ${x.name || "بازیکن"}`
-          )
-          .join("\n") + "\n\n";
-      }
-      if (g.winner_name) {
-        text += `🔓 کد باز شد: ${faNum(g.answer)}\n🏆 برنده: ${g.winner_name} (+${faNum(6 * mult)}) با ${
-          faNum(gs.length)
-        } حدس`;
-      } else {
-        text += `مهلت تموم شد · کد مخفی ${faNum(g.answer || "----")} بود.`;
-      }
-      text += noteBlock;
-    }
+    // Live board, Code IQ marks and the brain rating: number_card.ts (the analysis is attached by fun/iq.ts).
+    text = numberText(g, goldTag, mult, noteBlock);
   } else {
     const [a, b] = g.counts || [0, 0];
     const voters: string[] = Array.isArray(g.voters) ? g.voters : [];
@@ -200,7 +160,11 @@ export function funView(g: any) {
       button("یه دست دیگه 🔄", `fun:again:${g.kind}`),
       button("بازی شانسی 🎲", "fun:next:random"),
     ]);
-    rows.push([button("جدول این هفته 🏆", "fun:score:week")]);
+    rows.push(
+      g.kind === "number"
+        ? [button("جدول این هفته 🏆", "fun:score:week"), button("🧠 ذهن‌های برتر", "fun:iq")]
+        : [button("جدول این هفته 🏆", "fun:score:week")],
+    );
   }
   return { text, reply_markup: keyboard(rows) };
 }

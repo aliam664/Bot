@@ -90,6 +90,7 @@ const base: Scenario[] = [
           : { type: "next", round: round({ mode: "ladder", stage: 2, stages: 4, len: 4 }) },
       "rpc:uhm_wd_attach": true,
     },
+    changes: "/iq in the chat command menu (wd3)",
   }),
   S("job tick, guide edit fails -> republish", { headers: job, body: {} }, {
     db: {
@@ -98,6 +99,7 @@ const base: Scenario[] = [
       "rpc:uhm_wd_flag_once": true,
     },
     tg: { editMessageText: { __status: 400, __body: { ok: false, description: "message to edit not found" } } },
+    changes: "/iq in the chat command menu (wd3)",
   }),
   S("job tick, empty summary ladder", { headers: job, body: {} }, {
     db: {
@@ -196,11 +198,18 @@ const base: Scenario[] = [
     db: { "rpc:uhm_wd_custom_create": { token: "abc123ef" } },
   }),
   S("custom busy", tgUpdate(groupMsg("وردل من")), { db: { "rpc:uhm_wd_custom_create": { error: "busy" } } }),
-  S("guide command", tgUpdate(groupMsg("/guide")), { db: { "rpc:uhm_wd_flag_once": true } }),
-  S("guide text", tgUpdate(groupMsg("راهنمای بازی")), { db: { "rpc:uhm_wd_flag_once": false } }),
+  S("guide command", tgUpdate(groupMsg("/guide")), {
+    db: { "rpc:uhm_wd_flag_once": true },
+    changes: "/iq in the chat command menu (wd3)",
+  }),
+  S("guide text", tgUpdate(groupMsg("راهنمای بازی")), {
+    db: { "rpc:uhm_wd_flag_once": false },
+    changes: "/iq in the chat command menu (wd3)",
+  }),
   S("pin by admin, edit existing", tgUpdate(groupMsg("/pin")), {
     tg: { getChatMember: { status: "creator" } },
     db: { "GET uhm_group_guides": [{ pinned_message_id: 31 }], "rpc:uhm_wd_flag_once": true },
+    changes: "/iq in the chat command menu (wd3)",
   }),
   S("pin by admin, publish new", tgUpdate(groupMsg("پین راهنما")), {
     tg: {
@@ -212,14 +221,17 @@ const base: Scenario[] = [
       "rpc:uhm_guide_claim": { should_send: true, prev_message_id: 30 },
       "rpc:uhm_wd_flag_once": true,
     },
+    changes: "/iq in the chat command menu (wd3)",
   }),
   S("pin by admin, nothing to send", tgUpdate(groupMsg("/pin@UHM009_BOT")), {
     tg: { getChatMember: { status: "administrator" }, setMyCommands: { __status: 400, __body: { ok: false } } },
     db: { "GET uhm_group_guides": [], "rpc:uhm_guide_claim": { should_send: false }, "rpc:uhm_wd_flag_once": true },
+    changes: "/iq in the chat command menu (wd3)",
   }),
-  S("pin by member shows guide", tgUpdate(groupMsg("/pin"))),
+  S("pin by member shows guide", tgUpdate(groupMsg("/pin")), { changes: "/iq in the chat command menu (wd3)" }),
   S("pin by anonymous admin", tgUpdate(groupMsg("/pin", { sender_chat: { id: GROUP } })), {
     db: { "GET uhm_group_guides": [{ pinned_message_id: 31 }] },
+    changes: "/iq in the chat command menu (wd3)",
   }),
   S("guess ok, edit board", tgUpdate(groupMsg("سلامت")), {
     db: { "rpc:uhm_wd_guess": { status: "ok", round: round(), reaction: "🔥", delete: [11, 12] } },
