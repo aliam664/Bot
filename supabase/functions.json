@@ -13,13 +13,13 @@
   {
     "slug": "uhm-ai-assistant",
     "name": "uhm-ai-assistant",
-    "version": 6,
+    "version": 7,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_6/source/supabase/functions/uhm-ai-assistant/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_7/source/supabase/functions/uhm-ai-assistant/index.ts",
     "created_at": 1796478204843,
-    "updated_at": 1796654027277
+    "updated_at": 1796680749720
   },
   {
     "slug": "uhm-analytics-gateway",
