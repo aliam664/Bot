@@ -5,6 +5,7 @@ import { answerCallback, rpc, tg } from "./clients.ts";
 import { background } from "./background.ts";
 import { runTrial } from "./auto_trial.ts";
 import { explain, resetAutoCaches, STRICTNESS, type Verdict } from "./auto.ts";
+import { learnLine } from "./auto_learn.ts";
 import { parsePhrases } from "./auto_signal.ts";
 import { textOf } from "./kb.ts";
 import { esc, faNum, tehranTime } from "./text.ts";
@@ -77,7 +78,7 @@ ${
 ⏱ صبر قبل از جواب: ${faNum(s.delay)} ثانیه (اگه ادمین یا کسی جواب بده، ربات ساکت می‌مونه)
 🎯 سخت‌گیری: ${STRICT_LABEL[s.strict] || s.strict}
 🚦 سقف: هر نفر یک جواب در ${faNum(s.gap)} دقیقه · ${faNum(s.hour)} در ساعت · ${faNum(s.daily)} در روز
-
+${"learn" in s ? `\n${learnLine(s, Number(v.drafts || 0))}\n` : ""}
 📊 <b>امروز:</b> ${faNum(answers)} جواب · ${faNum(n("quick") + n("quick_short"))} جواب آماده${
     n("shadow") ? ` · ${faNum(n("shadow"))} آزمایشی` : ""
   }
@@ -104,6 +105,12 @@ ${
       [b(`📦 جواب‌های آماده: ${s.quick ? "✅" : "⏸"}`, "ai:au:q"), b("📝 ویرایش موضوع‌ها", "ai:au:t")],
       [b(`🎯 ${STRICT_LABEL[s.strict] || s.strict}`, "ai:au:s"), b("🧪 امتحان یه پیام", "ai:au:x0")],
       [b("📈 امتحان روی پیام‌های هفته‌ی اخیر", "ai:au:bt")],
+      ...("learn" in s
+        ? [[
+          b(`✍️ پیش‌نویس از جواب ادمین: ${s.learn ? "✅" : "⏸"}`, "ai:au:lr"),
+          ...(Number(v.drafts || 0) ? [b(`📝 بررسی (${faNum(v.drafts)})`, "ai:kbr:0")] : []),
+        ]]
+        : []),
       [b("➖", "ai:au:d:-"), b(`⏱ ${faNum(s.delay)} ث`, "ai:noop"), b("➕", "ai:au:d:+")],
       [b("➖", "ai:au:g:-"), b(`هر نفر ${faNum(s.gap)} د`, "ai:noop"), b("➕", "ai:au:g:+")],
       [b("➖", "ai:au:h:-"), b(`ساعتی ${faNum(s.hour)}`, "ai:noop"), b("➕", "ai:au:h:+")],
@@ -214,6 +221,12 @@ export async function autoCallback(q: any, parts: string[]) {
       await rpc("auto_settings_update", { p_quick: !cur });
       resetAutoCaches();
       await answerCallback(q, cur ? "جواب‌های آماده خاموش شد" : "جواب‌های آماده روشن شد");
+      return edit(autoView(await view()));
+    }
+    case "lr": {
+      const cur = !!(await view()).settings?.learn;
+      await rpc("learn_settings_update", { p_on: !cur });
+      await answerCallback(q, cur ? "پیش‌نویس از جواب ادمین خاموش شد" : "پیش‌نویس از جواب ادمین روشن شد");
       return edit(autoView(await view()));
     }
     case "s": {

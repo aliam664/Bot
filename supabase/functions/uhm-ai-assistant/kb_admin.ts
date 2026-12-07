@@ -81,7 +81,12 @@ export function homeView(v: any) {
   };
 }
 
-const SOURCES: Record<string, string> = { auto: "یادگیری خودکار", admin: "آموزش ادمین", import: "تاریخچه" };
+const SOURCES: Record<string, string> = {
+  auto: "یادگیری خودکار",
+  admin: "آموزش ادمین",
+  import: "تاریخچه",
+  reply: "✍️ جواب ادمین تو گروه",
+};
 
 /** One card. `offset` set = review mode (pending queue). */
 export function cardView(c: any, note = "", offset?: number) {

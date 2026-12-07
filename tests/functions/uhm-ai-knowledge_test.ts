@@ -391,7 +391,13 @@ Deno.test("learning job: only Q&A conversations reach the model, anonymous; card
       "proj.supabase.co": { __status: 200, __body: { Key: "uhm-ai-kb/cards/41/u3.jpg" } },
     },
   });
-  assertEquals(JSON.parse(response(t).text), { notified: 0, messages: 0, knowledge: true, embeddings: false });
+  assertEquals(JSON.parse(response(t).text), {
+    notified: 0,
+    messages: 0,
+    knowledge: true,
+    embeddings: false,
+    drafts: false,
+  });
   assertEquals(providerCalls(t).length, 0, "background analysis prefers Groq");
   assertEquals(fetches(t).filter((e) => e.url.includes("api.groq.com")).length, 1);
   assertEquals(
@@ -635,7 +641,13 @@ Deno.test("cron: new and edited cards get their vectors in one batch; a failure 
       }),
     },
   });
-  assertEquals(JSON.parse(response(t).text), { notified: 0, messages: 0, knowledge: false, embeddings: true });
+  assertEquals(JSON.parse(response(t).text), {
+    notified: 0,
+    messages: 0,
+    knowledge: false,
+    embeddings: true,
+    drafts: false,
+  });
   assertEquals(req.requests.map((r: any) => r.content.parts[0].text), ["CM باز نمی‌شه — content manager", "صفحه سیاه"]);
   const set = rpcBodies(t, "kb_emb_set")[0];
   assertEquals([set.p_model, set.p_items.map((i: any) => i.id), set.p_items[1].v[0]], [

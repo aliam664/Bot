@@ -3,10 +3,13 @@
 //   • the knowledge base is due (interval passed, assistant idle) → learn from the group's
 //     recent conversations, after the response (the run can take a minute or two);
 //   • new / edited cards without an embedding → make them (semantic search).
+//   • a group admin answered a question the bot stayed silent on → a draft card for review
+//     (auto_learn.ts), after the response.
 // Cron job uhm-ai-auto-tick ({"auto":true}, every 10 s when uhm_ai_auto_due()):
 //   • automatic answers in the knowledge-base group (auto.ts), after the response.
 // {"trial":true}: the automatic answers tried on the group's history (auto_trial.ts).
 import { runAuto } from "./auto.ts";
+import { runLearn } from "./auto_learn.ts";
 import { runTrial } from "./auto_trial.ts";
 import { background } from "./background.ts";
 import { rpc, sendGroup } from "./clients.ts";
@@ -26,6 +29,8 @@ export async function runJob() {
   let knowledge = false;
   const learn = await rpc("kb_is_due").catch(() => false);
   const vectors = await rpc("kb_emb_due").catch(() => false);
+  const drafts = await rpc("learn_due").catch(() => false);
+  if (drafts) await background(() => runLearn());
   if (learn || vectors) {
     knowledge = !!learn;
     await background(async () => {
@@ -33,7 +38,7 @@ export async function runJob() {
       if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
     });
   }
-  return { ...waiting, knowledge, embeddings: !!vectors };
+  return { ...waiting, knowledge, embeddings: !!vectors, drafts: !!drafts };
 }
 
 export async function runAutoJob() {
