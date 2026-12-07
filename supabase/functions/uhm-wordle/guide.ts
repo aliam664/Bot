@@ -80,6 +80,7 @@ export const GROUP_COMMANDS = [
   { command: "either", description: "دوراهی و حدس نظر جمع" },
   { command: "word", description: "حدس کلمه گروهی" },
   { command: "number", description: "پیدا کردن کد ۴ رقمی" },
+  { command: "iq", description: "ریتینگ هوش کد ۴ رقمی و ذهن‌های برتر" },
   { command: "chain", description: "مسابقه سرعت کلمات" },
   { command: "dooz", description: "دوز دو نفره آزاد" },
   { command: "score", description: "لیگ هفتگی و جدول امتیازها" },

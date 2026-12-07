@@ -204,7 +204,9 @@ export const scenarios: Scenario[] = [
   S("GET rejected", { method: "GET" }),
   S("unauthorized", { body: groupMsg("x") }),
   S("setup probe", { headers: setup, body: { action: "probe" } }),
-  S("setup activate", { headers: setup, body: { action: "activate" } }, { changes: "allowed_updates + inline_query" }),
+  S("setup activate", { headers: setup, body: { action: "activate" } }, {
+    changes: "allowed_updates + inline_query; /iq in the command menu",
+  }),
   S("setup activate unexpected webhook", { headers: setup, body: { action: "activate" } }, {
     tg: { getWebhookInfo: { url: "https://elsewhere" } },
   }),
@@ -234,7 +236,10 @@ export const scenarios: Scenario[] = [
   S("bot sender forwarded", T(groupMsg("/quiz", { from: bot }))),
   S("private text forwarded", T(privateMsg(501, "hello"))),
   // fun commands
-  S("/quiz opens the topic menu", T(groupMsg("/quiz"))),
+  // the menu is already complete here (live and source agree); the /iq menu sync has its own function test
+  S("/quiz opens the topic menu", T(groupMsg("/quiz")), {
+    tg: { getMyCommands: ["duel", "guide", "daily", "iq"].map((command) => ({ command, description: command })) },
+  }),
   S("/quiz topic only opens the level menu", T(groupMsg("/quiz تاریخ"))),
   S("/quiz topic + level starts a round", T(groupMsg("/quiz تاریخ سخت")), {
     db: {
@@ -251,6 +256,7 @@ export const scenarios: Scenario[] = [
     db: { "rpc:uhm_fun_start": { round: rounds.word_open }, "rpc:uhm_fun_attach": true },
   }),
   S("/number starts", T(groupMsg("/number")), {
+    changes: "code card redesign",
     db: { "rpc:uhm_fun_start": { round: rounds.number_open_empty }, "rpc:uhm_fun_attach": true },
   }),
   S("/either attach fails", T(groupMsg("/either")), {
@@ -354,7 +360,7 @@ export const scenarios: Scenario[] = [
   }),
   // number code game + tidy game chat (uhm_clean_number_guess: reaction, deletes, moving the card)
   S("fun number guess", T(groupMsg("4321")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_fun_guess": { round: rounds.number_won },
@@ -369,7 +375,7 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("fun number guess open", T(groupMsg("4320")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_fun_guess": { round: rounds.number_open },
@@ -383,21 +389,21 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("fun number guess, nothing to delete", T(groupMsg("4322")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "🗿", delete: [], card: 4242 },
     },
   }),
   S("fun number guess duplicate -> 👀 only", T(groupMsg("4323")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_clean_number_guess": { error: "dup", reaction: "👀" },
     },
   }),
   S("fun number guess moves the card down", T(groupMsg("4324")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_clean_number_guess": {
@@ -411,7 +417,7 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("fun number guess, card already moved by another guess", T(groupMsg("4325")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_clean_number_guess": {
@@ -425,7 +431,7 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("fun number guess, reaction fails", T(groupMsg("4326")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "🗿", delete: [5], card: 4242 },
@@ -437,33 +443,33 @@ export const scenarios: Scenario[] = [
   }),
   // /clean: tidy game chat setting (group admins + bot admins)
   S("/clean by a group admin", T(groupMsg("/clean")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: { "rpc:uhm_panel_settings_get": { disabled: [], clean: { number: "last5", wordle: "best3" } } },
     tg: { getChatMember: { status: "administrator" } },
   }),
   S("/clean by a member -> refused", T(groupMsg("/clean@UHM009_BOT")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     tg: { getChatMember: { status: "member" } },
   }),
   S("fun:clean set by an admin", T(callback("fun:clean:number:off")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: {
       "rpc:uhm_panel_set_clean": { ok: true, audit_id: 9, settings: { clean: { number: "off", wordle: "best3" } } },
     },
     tg: { getChatMember: { status: "creator" } },
   }),
   S("fun:clean unchanged", T(callback("fun:clean:wordle:best3")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: { "rpc:uhm_panel_set_clean": { ok: true, unchanged: true, settings: {} } },
     tg: { getChatMember: { status: "administrator" } },
   }),
   S("fun:clean by a member -> alert", T(callback("fun:clean:number:off")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     tg: { getChatMember: { status: "member" } },
   }),
   S("fun:clean bad game", T(callback("fun:clean:chess:off")), { changes: "tidy game chat" }),
   S("fun:clean db error", T(callback("fun:clean:number:last5")), {
-    changes: "tidy game chat",
+    changes: "tidy game chat; Code IQ card",
     db: { "rpc:uhm_panel_set_clean": { __status: 500, __body: { message: "boom" } } },
     tg: { getChatMember: { status: "administrator" } },
   }),
@@ -596,7 +602,11 @@ export const scenarios: Scenario[] = [
   S("fun bad letter index", T(callback("fun:letter:88:99"))),
   S("fun unknown act", T(callback("fun:zzz:88"))),
   ...Object.entries(rounds).map(([k, r]) =>
-    S(`fun close renders ${k}`, T(callback("fun:close:88")), { seed: 11, db: { "rpc:uhm_fun_action": { round: r } } })
+    S(`fun close renders ${k}`, T(callback("fun:close:88")), {
+      seed: 11,
+      db: { "rpc:uhm_fun_action": { round: r } },
+      ...(k.startsWith("number") ? { changes: "code card redesign" } : {}),
+    })
   ),
   S("fun pick correct open", T(callback("fun:pick:88:1")), {
     db: { "rpc:uhm_fun_action": { my_result: "correct", my_rank: 2, round: rounds.quiz_open } },

@@ -26,6 +26,7 @@ import {
   sayStartError,
 } from "./fun/fun.ts";
 import { cleanCommand } from "./fun/clean.ts";
+import { iqBoard } from "./fun/iq.ts";
 import { handleGuideCommand } from "./guide.ts";
 
 const DASHBOARD = "uhm-admin-dashboard";
@@ -160,6 +161,8 @@ export async function handleUpdate(u: any) {
         await funScore(m.chat.id, m.from.id, "week");
       } else if (action === "daily") {
         await funDaily(m.chat.id, m.from);
+      } else if (action === "iq") {
+        await iqBoard(m.chat.id, m.from.id);
       } else if (action === "clean") {
         await cleanCommand(m);
       } else if (action === "pin") {

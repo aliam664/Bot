@@ -170,7 +170,7 @@ flowchart TD
 | Slug | نام در داشبورد | نسخه | حجم | نقش | فراخوانی |
 |---|---|---|---|---|---|
 | `uhm-wordle` | UHM Group Wordle | v6 | 64 KB | **وبهوک جلویی**؛ Wordle گروهی ۳ تا ۹ حرفی، «کلمه‌ی من» در پیوی، راهنمای پین‌شده‌ی v3، **ضدتقلب** (اخطار/محرومیت/اعتراض)، تنظیم وبهوک/دستورات | Telegram + کرون ۵ ثانیه‌ای |
-| `uhm-group-fun` | UHM Group Fun Games | v13 | 69 KB | بازی‌های گروهی (`/quiz` `/word` `/either` `/number`)، لیگ هفتگی، چالش روزانه، دوئل ۱به۱ با شرط امتیاز، راهنما | از `uhm-wordle` |
+| `uhm-group-fun` | UHM Group Fun Games | v13 | 69 KB | بازی‌های گروهی (`/quiz` `/word` `/either` `/number` + ریتینگ هوش `/iq`)، لیگ هفتگی، چالش روزانه، دوئل ۱به۱ با شرط امتیاز، راهنما | از `uhm-wordle` |
 | `uhm-ai-assistant` | UHM AI Assistant | جدید | 75 KB | دستیار هوشمند: جواب سوال‌های اعضا درباره‌ی ربات با مخزن کلید رایگان (Gemini، Groq، OpenRouter، Cloudflare)، پنل `/ai` برای ادمین‌ها، صف انتظار و تگ — [جزئیات](docs/AI_ASSISTANT.md) | از `uhm-group-fun` + کرون |
 | `uhm-admin-dashboard` | UHM Private Admin Reporting | v5 | 16 KB | ثبت فعالیت گروه‌ها و گزارش خصوصی ادمین؛ ارسال درخواست‌های کلمه‌زنجیره به سرویس مربوط | از `uhm-group-fun` |
 | `uhm-wordchain-service` | UHM Word Chain and Medals | v8 | 40 KB | کلمه‌زنجیره و مسابقه‌ی سرعت (`/chain`)، مدال‌ها، انتشار نتایج | از داشبورد + کرون |
@@ -193,7 +193,8 @@ flowchart TD
 | `/quiz` | کوییز چندنفره با **۸ موضوع × ۳ سطح** (آسون/متوسط/سخت)؛ منوی انتخاب، یا مستقیم `/quiz تاریخ سخت` — [بانک سوال‌ها](docs/QUIZ_BANK.md) |
 | `/either` | دوراهی؛ حدس نظر جمع |
 | `/word` | حدس کلمه با راهنما |
-| `/number` | پیدا کردن کد مخفی ۴ رقمی |
+| `/number` | پیدا کردن کد مخفی ۴ رقمی — کارت با شمارنده‌ی «🧩 کدهای هنوز ممکن» و تشخیص هوش/شانس — [جزئیات](docs/NUMBER_IQ.md) |
+| `/iq` | 🧠 ذهن‌های برتر کد: ریتینگ هوش (Elo بدون شانس)، لقب‌ها، 👑 شاه‌کلید و 🌟 ذهن هفته — [جزئیات](docs/NUMBER_IQ.md) |
 | `/chain` | مسابقه‌ی سرعت کلمات / کلمه‌زنجیره (۹۸٬۲۹۰ واژه‌ی فارسی Lilak، Apache-2.0) |
 | `/dooz` ، `/rank` ، `/mystats` ، `/doozrules` | دوز دو نفره و رتبه‌بندی ELO |
 | `/dooz bot` یا «🤖 با ربات» زیر دعوت | 👹 دوز با غول UHM: ۳×۳ (هیچ‌وقت نمی‌بازه) و ۵×۵ چهارتا پشت هم (خیلی قوی ولی شکست‌دادنی)؛ بی‌امتیاز، رکورد در `/mystats` — [جزئیات](docs/DOOZ_BOT.md) |
@@ -224,7 +225,7 @@ flowchart TD
 | نوبت‌دهی | `uhm_bookings`, `uhm_config`, `uhm_channels`, `uhm_questions`, `uhm_weekly`, `uhm_exceptions`, `uhm_sessions`, `uhm_notification_outbox`, `uhm_notification_admins` |
 | آمار و داشبورد | `uhm_analytics_users`, `uhm_analytics_messages`, `uhm_analytics_sessions`, `uhm_analytics_seen`, `uhm_analytics_meta`, `uhm_group_activity_messages` (نگهداری ۹۰ روز) |
 | Wordle | `uhm_wd_dict`, `uhm_wd_words`, `uhm_wd_stop`, `uhm_wd_rounds`, `uhm_wd_guesses`, `uhm_wd_series`, `uhm_wd_custom`, `uhm_wd_seen`, `uhm_wd_meta` |
-| بازی‌های گروهی | `uhm_fun_bank` (۶۹۸ آیتم), `uhm_fun_rounds`, `uhm_fun_guesses`, `uhm_fun_votes`, `uhm_fun_points`, `uhm_fun_seen`, `uhm_number_messages` |
+| بازی‌های گروهی | `uhm_fun_bank` (۶۹۸ آیتم), `uhm_fun_rounds`, `uhm_fun_guesses`, `uhm_fun_votes`, `uhm_fun_points`, `uhm_fun_seen`, `uhm_number_messages`, `uhm_number_iq`, `uhm_number_iq_rounds` |
 | دوز | `uhm_dooz_games`, `uhm_dooz_ratings`, `uhm_dooz_rating_matches` · غول/اینلاین: `uhm_dooz_casual_settings`, `uhm_dooz_casual_games`, `uhm_dooz_casual_names` |
 | دوئل و راهنما | `uhm_duels`, `uhm_group_guides`, `uhm_group_sparks` |
 | امتیاز، مدال، رتبه | `uhm_score_config`, `uhm_score_events`, `uhm_score_dooz_awards`, `uhm_player_progress`, `uhm_rank_jobs`, `uhm_rank_managed`, `uhm_rank_notes`, `uhm_chat_members` |

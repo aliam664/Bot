@@ -1,4 +1,4 @@
-// Fun games: /quiz (topic + level picker) /either /word /number, /score, /daily, number guesses, "fun:*" callbacks.
+// Fun games: /quiz (topic + level picker) /either /word /number, /score, /daily, /iq, number guesses, "fun:*" callbacks.
 import { isGroupChat } from "../../_shared/chat.ts";
 import { FUN_ALPHABET } from "../../_shared/games.ts";
 import { blocked, blockText, gate, noticeBanned } from "../../_shared/gate.ts";
@@ -33,6 +33,7 @@ import {
 } from "./quiz_topics.ts";
 import { ensureGroupGuide } from "../guide.ts";
 import { cleanCallback } from "./clean.ts";
+import { iqBoard, withCodeIq } from "./iq.ts";
 
 const FUN_KINDS = ["quiz", "word", "number", "either"];
 
@@ -333,10 +334,12 @@ export async function handleNumericInputs(m: any): Promise<boolean> {
   if (!r?.round) return true;
 
   const card = Number(r.card || round.message_id);
-  const [, , shown] = await Promise.all([
-    react(m.chat.id, m.message_id, r.reaction),
-    deleteMessages(m.chat.id, r.delete),
-    r.relocate ? moveNumberCard(m.chat.id, round.id, card, r.round) : editNumberCard(m.chat.id, card, r.round),
+  const extras = Promise.all([react(m.chat.id, m.message_id, r.reaction), deleteMessages(m.chat.id, r.delete)]);
+  // Code IQ: possible codes + digit board on the live card; a win is rated once (fun/iq.ts).
+  const view = await withCodeIq(r.round, m.chat.id);
+  const [, shown] = await Promise.all([
+    extras,
+    r.relocate ? moveNumberCard(m.chat.id, round.id, card, view) : editNumberCard(m.chat.id, card, view),
   ]);
   if (r.round.state !== "open" && shown) await extendCleanup(m.chat.id, shown, 15);
   return true;
@@ -374,6 +377,12 @@ export async function funCallback(q: any) {
       (msg.text.includes("UHM | لیگ هفتگی") || msg.text.includes("UHM | جدول کل دوران"));
     await answer(q);
     await funScore(chat, q.from.id, mode, isScoreCard ? msg.message_id : undefined);
+    return;
+  }
+
+  if (act === "iq") {
+    await answer(q);
+    await iqBoard(chat, q.from.id, msg);
     return;
   }
 
