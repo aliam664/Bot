@@ -1,5 +1,5 @@
 // Code IQ in the group code game: live analysis for the card, rating a finished round once, the /iq board
-// (docs/NUMBER_IQ.md).
+// (docs/NUMBER_IQ.md; old rounds were rated once with p_award=false).
 import { db, extendCleanup, quiet, tg } from "../clients.ts";
 import { analyze, type GuessIn, summarize } from "./code_iq.ts";
 import { IQ_BOARD_HEAD, iqBoardView } from "./number_card.ts";
