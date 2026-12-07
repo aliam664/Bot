@@ -1,4 +1,5 @@
 // pg_cron tick (timeouts, ladder stages, guide upgrades) and webhook setup actions.
+import { ALLOWED_UPDATES, INLINE_PLACEHOLDER } from "../_shared/bot.ts";
 import { WEBHOOK_SECRET } from "../_shared/env.ts";
 import { acDailyReport, acPunish } from "./anticheat.ts";
 import { HTML, queueDelete, quiet, rpc, tg, where } from "./clients.ts";
@@ -51,10 +52,19 @@ export async function setup(action: string) {
     const r = await tg("setWebhook", {
       url,
       secret_token: WEBHOOK_SECRET,
-      allowed_updates: ["message", "callback_query"],
+      allowed_updates: ALLOWED_UPDATES,
       max_connections: 40,
     });
     return { ok: r, url };
+  }
+  if (action === "inline" || action === "inline_off") {
+    // Bot API 10.5: inline mode without BotFather (inline dooz, uhm-dooz-gateway/inline.ts)
+    const on = action === "inline";
+    const r = await tg("setMySettings", {
+      supports_inline_queries: on,
+      ...(on ? { inline_query_placeholder: INLINE_PLACEHOLDER } : {}),
+    });
+    return { ok: r, inline: on };
   }
   const info = await tg("getWebhookInfo", {});
   return {

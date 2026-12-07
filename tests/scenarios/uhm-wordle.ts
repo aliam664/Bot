@@ -108,8 +108,12 @@ const base: Scenario[] = [
   S("job tick failure", { headers: job, body: {} }, {
     db: { "rpc:uhm_wd_tick_work": { __status: 500, __text: "boom" } },
   }),
-  S("job setup hook", { headers: job, body: { action: "hook" } }),
-  S("job setup unhook", { headers: job, body: { action: "unhook" } }),
+  S("job setup hook", { headers: job, body: { action: "hook" } }, { changes: "allowed_updates + inline_query" }),
+  S("job setup unhook", { headers: job, body: { action: "unhook" } }, { changes: "allowed_updates + inline_query" }),
+  S("job setup inline", { headers: job, body: { action: "inline" } }, { changes: "new: setMySettings inline mode" }),
+  S("job setup inline off", { headers: job, body: { action: "inline_off" } }, {
+    changes: "new: setMySettings inline mode",
+  }),
   S("job setup info", { headers: job, body: { action: "info" } }, {
     tg: {
       getWebhookInfo: { url: "u", pending_update_count: 3, last_error_message: "x", allowed_updates: ["message"] },

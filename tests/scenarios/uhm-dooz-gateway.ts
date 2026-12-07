@@ -25,6 +25,28 @@ const game = (over: Record<string, any> = {}) => ({
   ...over,
 });
 
+const casual = (over: Record<string, any> = {}) => ({
+  id: 31,
+  mode: "bot",
+  size: 3,
+  chat_id: GROUP,
+  message_id: 4242,
+  inline_id: null,
+  x_user: 501,
+  x_name: "Ali",
+  o_user: null,
+  o_name: null,
+  board: ".........",
+  turn: "X",
+  status: "playing",
+  winner: null,
+  line: null,
+  last_cell: null,
+  moves: 0,
+  series: { games: 1, x: 0, o: 0, draws: 1 },
+  ...over,
+});
+
 export const scenarios: Scenario[] = [
   S("GET rejected", { method: "GET" }),
   S("unauthorized", { body: groupMsg("x") }),
@@ -33,12 +55,14 @@ export const scenarios: Scenario[] = [
   S("analytics 500", T(groupMsg("hello")), { fn: { "uhm-analytics-gateway": { __status: 500, __text: "x" } } }),
   S("bot in group forwarded", T(groupMsg("/dooz", { from: bot }))),
   S("/dooz", T(groupMsg("/dooz")), {
+    changes: "invitation keyboard: «🤖 با ربات»",
     db: {
       "rpc:uhm_dooz_create": { game: game({ status: "waiting", o_user_id: null, o_name: null, o_display: null }) },
       "rpc:uhm_dooz_attach": true,
     },
   }),
   S("/start reply stake", T(groupMsg("/start@UHM009_BOT ۵", replyTo(user(777)))), {
+    changes: "invitation keyboard: «🤖 با ربات»",
     db: {
       "rpc:uhm_dooz_create": {
         game: game({
@@ -55,6 +79,7 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("/dooz stake out of range, reply to bot", T(groupMsg("/dooz 50", replyTo(bot))), {
+    changes: "/dooz as a reply to the bot opens the 👹 غول UHM menu",
     db: {
       "rpc:uhm_dooz_create": {
         game: game({ status: "waiting", summary_note: "دعوت باز", o_display: null, o_name: null }),
@@ -63,6 +88,7 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("/dooz attach send fails", T(groupMsg("/dooz")), {
+    changes: "invitation keyboard: «🤖 با ربات»",
     db: { "rpc:uhm_dooz_create": { game: game({ status: "waiting" }) } },
     tg: { sendMessage: { __status: 400, __body: { ok: false } } },
   }),
@@ -83,11 +109,17 @@ export const scenarios: Scenario[] = [
       },
     },
   }),
-  S("/mystats empty", T(groupMsg("/mystats")), { db: { "rpc:uhm_dooz_standings": { players: [] } } }),
-  S("/doozrules", T(groupMsg("/doozrules"))),
-  S("cb rules", T(callback("dz:rules:5"))),
+  S("/mystats empty", T(groupMsg("/mystats")), {
+    changes: "/mystats: 👹 غول UHM record",
+    db: { "rpc:uhm_dooz_standings": { players: [] } },
+  }),
+  S("/doozrules", T(groupMsg("/doozrules")), { changes: "rules: 👹 غول UHM + inline" }),
+  S("cb rules", T(callback("dz:rules:5")), { changes: "rules: 👹 غول UHM + inline" }),
   S("cb rank empty", T(callback("dz:rank:5")), { db: { "rpc:uhm_dooz_standings": {} } }),
-  S("cb mine", T(callback("dz:mine")), { db: { "rpc:uhm_dooz_standings": { players: [] } } }),
+  S("cb mine", T(callback("dz:mine")), {
+    changes: "/mystats: 👹 غول UHM record",
+    db: { "rpc:uhm_dooz_standings": { players: [] } },
+  }),
   S("cb no id", T(callback("dz:play"))),
   S("cb private", T(callback("dz:rules:5", { chat: privateChat(501) }))),
   S("cb askresign", T(callback("dz:askresign:5")), {
@@ -117,6 +149,7 @@ export const scenarios: Scenario[] = [
   }),
   S("cb giveup wrong user", T(callback("dz:giveup:5:4242:777"))),
   S("cb rematch ok", T(callback("dz:rematch:5")), {
+    changes: "invitation keyboard: «🤖 با ربات»",
     db: {
       "rpc:uhm_dooz_rematch": {
         game: game({ status: "waiting", target_user_id: 777, target_name: "Reza", o_display: null, o_name: null }),
@@ -127,6 +160,7 @@ export const scenarios: Scenario[] = [
   S("cb rematch active", T(callback("dz:rematch:5")), { db: { "rpc:uhm_dooz_rematch": { error: "already_active" } } }),
   S("cb rematch error", T(callback("dz:rematch:5")), { db: { "rpc:uhm_dooz_rematch": { error: "x" } } }),
   S("cb new finished", T(callback("dz:new:5")), {
+    changes: "invitation keyboard: «🤖 با ربات»",
     db: {
       "GET uhm_dooz_games": [{ id: 5, status: "won" }],
       "rpc:uhm_dooz_create": { game: game({ status: "waiting" }) },
@@ -137,6 +171,7 @@ export const scenarios: Scenario[] = [
   S("cb invalid action", T(callback("dz:zzz:5"))),
   S("cb join ok", T(callback("dz:join:5")), { db: { "rpc:uhm_dooz_action": { game: game() } } }),
   S("cb decline", T(callback("dz:decline:5")), {
+    changes: "invitation keyboard: «🤖 با ربات»",
     db: { "rpc:uhm_dooz_action": { declined: true, game: game({ status: "waiting", o_display: null, o_name: null }) } },
   }),
   S("cb play won", T(callback("dz:play:5:4")), {
@@ -181,5 +216,54 @@ export const scenarios: Scenario[] = [
     db: { "rpc:uhm_dooz_action": { game: game() } },
     tg: { editMessageText: { __status: 400, __body: { ok: false, description: "bad" } } },
   }),
+  // ── 👹 غول UHM (unrated games against the bot) and inline dooz ──
+  S("/dooz bot menu", T(groupMsg("/dooz bot")), { changes: "new: 👹 غول UHM" }),
+  S("cb bot start (bot opens)", T(callback("dzb:n:501:3:b")), {
+    changes: "new: 👹 غول UHM",
+    db: { "rpc:uhm_dooz_casual_start": { game: casual({ x_user: null, o_user: 501, board: "X........", turn: "O" }) } },
+  }),
+  S("cb bot move", T(callback("dzb:p:31:8")), {
+    changes: "new: 👹 غول UHM",
+    db: {
+      "rpc:uhm_dooz_casual_get": casual({ board: "X...O....", moves: 2, last_cell: 4 }),
+      "rpc:uhm_dooz_casual_move": { game: casual({ board: "X..OO...X", moves: 4, last_cell: 3 }) },
+    },
+  }),
+  S("cb bot won board", T(callback("dzb:qn:31")), {
+    changes: "new: 👹 غول UHM",
+    db: {
+      "rpc:uhm_dooz_casual_get": casual({ status: "won", winner: "O", line: [2, 4, 6], board: "XXO.O.O.X" }),
+    },
+  }),
+  S(
+    "inline query private",
+    T({ update_id: 1, inline_query: { id: "iq", from: user(), query: "", chat_type: "private" } }),
+    {
+      changes: "new: inline dooz",
+      db: { "GET uhm_dooz_casual_settings": [{ inline_enabled: true, bot_enabled: true, bot5_enabled: true }] },
+    },
+  ),
+  S(
+    "inline cb join",
+    T({
+      update_id: 2,
+      callback_query: { id: "c", data: "dzi:j:501:3", from: user(777), inline_message_id: "IM1", chat_instance: "x" },
+    }),
+    {
+      changes: "new: inline dooz",
+      db: {
+        "rpc:uhm_dooz_casual_start": {
+          game: casual({
+            mode: "friend",
+            chat_id: null,
+            message_id: null,
+            inline_id: "IM1",
+            o_user: 777,
+            o_name: "Reza",
+          }),
+        },
+      },
+    },
+  ),
   S("other callback forwarded", T(callback("as:menu"))),
 ];

@@ -312,7 +312,13 @@ Deno.test("cron: tags the waiting users once a slot is free", async () => {
       },
     },
   });
-  assertEquals(JSON.parse(response(t).text), { notified: 3, messages: 2, knowledge: false, embeddings: false });
+  assertEquals(JSON.parse(response(t).text), {
+    notified: 3,
+    messages: 2,
+    knowledge: false,
+    embeddings: false,
+    drafts: false,
+  });
   const sent = tgCalls(t, "sendMessage");
   assert(sent[0].text.includes('<a href="tg://user?id=501">Ali &lt;b&gt;</a>'), sent[0].text);
   assert(sent[0].text.includes("الان قابلیت پاسخ‌گویی هست"));

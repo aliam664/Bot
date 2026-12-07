@@ -104,7 +104,7 @@
 | `uhm-group-fun` | `router` `setup` `commands` `guide` · `fun/{fun,render}` · `duel/{duel,parse,render}` |
 | `uhm-admin-dashboard` | `router` `access` `ui` `group_reports` `personal_cleanup` |
 | `uhm-wordchain-service` | `router` `legacy_chain` `medals` `fun_cards` `scheduler` · `race/{race,render}` |
-| `uhm-dooz-gateway` | `router` `callbacks` `game` `render` `standings` |
+| `uhm-dooz-gateway` | `router` `callbacks` `game` `render` `standings` · غول: `engine3` `engine5` `casual` `casual_render` `bot` `inline` |
 | `uhm-analytics-gateway` | `router` `access` `admin_session` `callbacks` `overview` `user_profile` `format` |
 | `uhm-telegram-booking` | `messages` `callbacks` `booking_flow` `admin_panel` `membership` `jobs` `db` `messaging` `keyboards` `tehran_time` |
 | ۴ ورکر کرون | `index` (guard) + `worker` (منطق) |
@@ -196,11 +196,14 @@ flowchart TD
 | `/number` | پیدا کردن کد مخفی ۴ رقمی |
 | `/chain` | مسابقه‌ی سرعت کلمات / کلمه‌زنجیره (۹۸٬۲۹۰ واژه‌ی فارسی Lilak، Apache-2.0) |
 | `/dooz` ، `/rank` ، `/mystats` ، `/doozrules` | دوز دو نفره و رتبه‌بندی ELO |
+| `/dooz bot` یا «🤖 با ربات» زیر دعوت | 👹 دوز با غول UHM: ۳×۳ (هیچ‌وقت نمی‌بازه) و ۵×۵ چهارتا پشت هم (خیلی قوی ولی شکست‌دادنی)؛ بی‌امتیاز، رکورد در `/mystats` — [جزئیات](docs/DOOZ_BOT.md) |
+| `@UHM009_BOT` تو هر چت خصوصی | دوز اینلاین با دوستت یا با غول — [جزئیات](docs/DOOZ_BOT.md) |
+| فرستادن `log.txt` بازی (گروه یا پیوی) | 🔎 بررسی لاگ Assetto Corsa بدون هوش مصنوعی: مود خراب، تداخل CSP/Pure، ReShade، حافظه، درایور، اپ پایتون — [جزئیات](docs/LOG_CHECK.md) |
 | `/score` | لیگ هفتگی |
 | `/daily` | چالش روزانه |
 | `/medals` | مدال‌ها |
 | ریپلای روی پیام ربات / تگ `@UHM009_BOT` | 🤖 دستیار هوشمند: جواب سوال درباره‌ی بازی‌ها و دستورها (هر نفر ۵ و هر گروه ۴۰ سوال در روز) و مشکلات Assetto Corsa از دانشنامه‌ی گروه — [جزئیات](docs/AI_ASSISTANT.md)، [دانشنامه](docs/AI_KNOWLEDGE.md) |
-| سوال بدون تگ ربات در گروه دانشنامه (تگ / ریپلای ادمین یا بدون تگ)، «پک بده»، «لینک ترافیک» | 🙋 جواب خودکار: فقط با کارت مطمئن و بعد از ۶۰ ثانیه صبر برای ادمین؛ درخواست‌های پرتکرار فوراً جواب آماده می‌گیرن — [جزئیات](docs/AI_AUTO_ANSWER.md) |
+| سوال بدون تگ ربات در گروه دانشنامه (تگ / ریپلای ادمین یا بدون تگ)، «پک بده»، «لینک ترافیک» | 🙋 جواب خودکار: فقط با کارت مطمئن و بعد از ۶۰ ثانیه صبر برای ادمین؛ درخواست‌های پرتکرار فوراً جواب آماده می‌گیرن؛ جواب ادمین به سوال‌هایی که ربات بلد نبود، کارت پیش‌نویس می‌شه — [جزئیات](docs/AI_AUTO_ANSWER.md) |
 | `/learn` (فقط ادمین‌های گروه) | 📚 یاد دادن راه‌حل به ربات: ریپلای روی سوال یا جواب، یا `مشکل :: راه‌حل` |
 | `/guide` ، `/help` ، `/pin` | راهنما و پین کردن آن («پین راهنما»، «راهنمای بازی») |
 
@@ -222,7 +225,7 @@ flowchart TD
 | آمار و داشبورد | `uhm_analytics_users`, `uhm_analytics_messages`, `uhm_analytics_sessions`, `uhm_analytics_seen`, `uhm_analytics_meta`, `uhm_group_activity_messages` (نگهداری ۹۰ روز) |
 | Wordle | `uhm_wd_dict`, `uhm_wd_words`, `uhm_wd_stop`, `uhm_wd_rounds`, `uhm_wd_guesses`, `uhm_wd_series`, `uhm_wd_custom`, `uhm_wd_seen`, `uhm_wd_meta` |
 | بازی‌های گروهی | `uhm_fun_bank` (۶۹۸ آیتم), `uhm_fun_rounds`, `uhm_fun_guesses`, `uhm_fun_votes`, `uhm_fun_points`, `uhm_fun_seen`, `uhm_number_messages` |
-| دوز | `uhm_dooz_games`, `uhm_dooz_ratings`, `uhm_dooz_rating_matches` |
+| دوز | `uhm_dooz_games`, `uhm_dooz_ratings`, `uhm_dooz_rating_matches` · غول/اینلاین: `uhm_dooz_casual_settings`, `uhm_dooz_casual_games`, `uhm_dooz_casual_names` |
 | دوئل و راهنما | `uhm_duels`, `uhm_group_guides`, `uhm_group_sparks` |
 | امتیاز، مدال، رتبه | `uhm_score_config`, `uhm_score_events`, `uhm_score_dooz_awards`, `uhm_player_progress`, `uhm_rank_jobs`, `uhm_rank_managed`, `uhm_rank_notes`, `uhm_chat_members` |
 | کلمه‌زنجیره | `uhm_chain_dictionary`, `uhm_chain_dictionary_import`, `uhm_chain_rounds`, `uhm_chain_turns`, `uhm_chain_cleanup_messages` |
