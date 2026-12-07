@@ -1,6 +1,6 @@
 // What the assistant knows: the bot's games, commands and rules (from the guides in
 // uhm-wordle/guide.ts, _shared/games.ts, uhm-dooz-gateway/render.ts, README.md and
-// docs/QUIZ_BANK.md). Keep it short — it is sent with every question.
+// docs/QUIZ_BANK.md, docs/NUMBER_IQ.md). Keep it short — it is sent with every question.
 // Changed something here? Bump KNOWLEDGE_VERSION in config.ts (drops cached answers).
 import type { ChatMessage } from "./providers.ts";
 

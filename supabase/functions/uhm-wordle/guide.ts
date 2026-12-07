@@ -1,4 +1,4 @@
-// Pinned guide v2, /help text, group command menu and guide upgrades.
+// Pinned guide v2, /help text, group command menu (with /iq since wd3) and guide upgrades.
 import { HTML, isAdmin, queueDelete, quiet, rest, rpc, say, tg } from "./clients.ts";
 import { CMD_VERSION, GUIDE_VERSION } from "./config.ts";
 import { threadOf, Z } from "./text.ts";
