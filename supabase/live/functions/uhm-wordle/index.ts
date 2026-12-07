@@ -6,7 +6,8 @@
 //
 //   POST (Telegram, x-telegram-bot-api-secret-token) → router.handleUpdate
 //   POST (pg_cron, x-uhm-job-secret) {}               → jobs.tick (timeouts, boards, guide upgrades, anti-cheat audits)
-//   POST (x-uhm-job-secret) {"action": "hook" | "unhook" | "info"} → jobs.setup (webhook management)
+//   POST (x-uhm-job-secret) {"action": "hook" | "unhook" | "info" | "inline" | "inline_off"} → jobs.setup
+//        (webhook management; "inline" turns on inline mode for inline dooz)
 //
 // With UHM_WD_TEST set the module does not start a server and exposes its internals for tests.
 import { BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";

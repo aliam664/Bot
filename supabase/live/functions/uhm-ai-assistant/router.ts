@@ -3,6 +3,8 @@
 //   • "ai:*" buttons and admin private messages (/ai, add-key session, pasted keys)
 //   • group questions: reply to the bot's message / tag @UHM009_BOT
 //   • knowledge base: /learn by group admins, 👍/👎 under answers ("ai:fb:*", anyone)
+//   • Assetto Corsa log files (log.txt, …) in groups and private chats → rule-based
+//     diagnosis (log_check.ts, no AI)
 //   • 👍/👎 under automatic answers ("ai:af:*", anyone; the answers themselves come from
 //     the cron job — see auto.ts)
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
@@ -14,6 +16,7 @@ import { answerGroup, groupTrigger } from "./group.ts";
 import { background } from "./background.ts";
 import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
 import { autoFeedback } from "./auto.ts";
+import { checkLog, isLogFile } from "./log_check.ts";
 
 export { background };
 
@@ -36,6 +39,11 @@ export async function handleUpdate(u: any): Promise<boolean> {
       console.error("ai callback failure", String(e));
       await answerCallback(q, "خطا؛ دوباره امتحان کن.");
     }
+    return true;
+  }
+
+  if (isLogFile(m) && (m.chat?.type === "private" || isGroupChat(m.chat)) && !m.from?.is_bot) {
+    await background(() => checkLog(m));
     return true;
   }
 

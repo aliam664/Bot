@@ -2,6 +2,7 @@
 //   0. AI assistant traffic ("ai:*" buttons, admins' private messages incl. photos/files,
 //      /learn in groups) → uhm-ai-assistant
 //   1. dashboard traffic → uhm-admin-dashboard (which may hand it to uhm-wordchain-service)
+//      1b. Assetto Corsa log files (log.txt, …) in groups / private chats → uhm-ai-assistant
 //   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses,
 //      then group questions to the bot (reply to the bot / tag) → uhm-ai-assistant
 //   3. everything else → uhm-dooz-gateway
@@ -9,6 +10,7 @@ import { BOT_USERNAME, commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { ADMIN_IDS, BOT_ID } from "../_shared/env.ts";
 import { forwardUpdate } from "../_shared/http.ts";
+import { isLogFile } from "../_shared/log_file.ts";
 import { enqueueCleanup, syncMember, tg } from "./clients.ts";
 import { ensureCommands } from "./commands.ts";
 import { CMD_CLEANUP, CMD_FUN } from "./config.ts";
@@ -107,6 +109,11 @@ export async function handleUpdate(u: any) {
       console.error("dashboard forwarding failed", String(e));
       if (dashboardOnly) throw e;
     }
+  }
+
+  // ── 1b. Assetto Corsa log files (after the dashboard recorded group messages) ──
+  if (isLogFile(m) && !m.from?.is_bot && (isGroupChat(m.chat) || m.chat?.type === "private")) {
+    if (await askAssistant(u)) return;
   }
 
   // ── 2. Buttons ───────────────────────────────────────────────────────────
