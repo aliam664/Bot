@@ -6,8 +6,8 @@ export const BOT_ID_TEXT = BOT_TOKEN.includes(":") ? BOT_TOKEN.split(":")[0] : "
 export const parseId = (x: unknown) => (/^[0-9]{1,16}$/.test(String(x)) ? Number(x) : null);
 
 export const CMD_CLEANUP =
-  /^\/(start|dooz|rank|mystats|doozrules|quiz|word|either|number|score|daily|duel|guide|help|pin|clean)(?:@UHM009_BOT)?(?:\s|$)/i;
-export const CMD_FUN = /^\/(quiz|word|either|number|score|daily|guide|help|pin|clean)(?:@UHM009_BOT)?(?:\s|$)/i;
+  /^\/(start|dooz|rank|mystats|doozrules|quiz|word|either|number|score|daily|iq|duel|guide|help|pin|clean)(?:@UHM009_BOT)?(?:\s|$)/i;
+export const CMD_FUN = /^\/(quiz|word|either|number|score|daily|iq|guide|help|pin|clean)(?:@UHM009_BOT)?(?:\s|$)/i;
 
 export const GROUP_COMMANDS = [
   { command: "duel", description: "دوئل و شرط‌بندی دو نفره (با ریپلای یا تگ)" },
@@ -15,6 +15,7 @@ export const GROUP_COMMANDS = [
   { command: "either", description: "دوراهی و حدس نظر جمع" },
   { command: "word", description: "حدس کلمه گروهی" },
   { command: "number", description: "پیدا کردن کد ۴ رقمی" },
+  { command: "iq", description: "ریتینگ هوش کد ۴ رقمی و ذهن‌های برتر" },
   { command: "chain", description: "مسابقه سرعت کلمات" },
   { command: "dooz", description: "دوز دو نفره آزاد" },
   { command: "score", description: "لیگ هفتگی و جدول امتیازها" },
