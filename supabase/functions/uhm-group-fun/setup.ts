@@ -2,6 +2,7 @@
 //   { "action": "probe" }    → webhook info + a test forward down the chain
 //   { "action": "activate" } → set group commands and point the webhook at uhm-group-fun
 // The webhook is only changed when it currently points at uhm-dooz-gateway or uhm-group-fun.
+import { ALLOWED_UPDATES } from "../_shared/bot.ts";
 import { SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
 import { tg } from "./clients.ts";
 import { GROUP_COMMANDS } from "./config.ts";
@@ -39,7 +40,7 @@ export async function handleSetup(req: Request): Promise<Response> {
       {
         url: `${SUPABASE_URL}/functions/v1/uhm-group-fun`,
         secret_token: WEBHOOK_SECRET,
-        allowed_updates: ["message", "callback_query"],
+        allowed_updates: ALLOWED_UPDATES,
         drop_pending_updates: false,
       },
       { skipCleanup: true },

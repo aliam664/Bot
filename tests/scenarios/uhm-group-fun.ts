@@ -204,7 +204,7 @@ export const scenarios: Scenario[] = [
   S("GET rejected", { method: "GET" }),
   S("unauthorized", { body: groupMsg("x") }),
   S("setup probe", { headers: setup, body: { action: "probe" } }),
-  S("setup activate", { headers: setup, body: { action: "activate" } }),
+  S("setup activate", { headers: setup, body: { action: "activate" } }, { changes: "allowed_updates + inline_query" }),
   S("setup activate unexpected webhook", { headers: setup, body: { action: "activate" } }, {
     tg: { getWebhookInfo: { url: "https://elsewhere" } },
   }),
