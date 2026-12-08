@@ -52,6 +52,11 @@ Each typed guess gets a reaction on the player's own message:
   failed delete is retried ("already deleted" counts as done).
 - `uhm_clean_number_move` points the round at the re-sent card. If another guess moved it first, it returns false and
   the extra copy is deleted.
+- Speed: a typed number makes one database call, `uhm_fun_number_input` (member sync, custom duel stake, duel guess,
+  the open round, the clean-up queue, the panel ban and `uhm_clean_number_guess`, in that order). The reaction is sent
+  right after it; deleting old guesses, Code IQ and the card update run after the webhook has answered
+  (`EdgeRuntime.waitUntil`), and so does the dashboard record of plain group messages. While the function is missing
+  (migration `20261213090000_uhm_number_fast.sql` not applied) the bot falls back to the old call-per-step path.
 - Wordle: `uhm_wd_guess` asks `uhm_clean_wordle_prune` which messages go.
 - Setting: `uhm_panel_settings.clean` (jsonb `{game: mode}`), written by `uhm_panel_set_clean`, read by `uhm_clean_mode`
   / `uhm_panel_settings_get` (`clean` key, also in the live panel stream).

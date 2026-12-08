@@ -28,6 +28,8 @@ import {
 import { cleanCommand } from "./fun/clean.ts";
 import { iqBoard } from "./fun/iq.ts";
 import { handleGuideCommand } from "./guide.ts";
+import { background } from "./background.ts";
+import { enDigits } from "../_shared/text.ts";
 
 const DASHBOARD = "uhm-admin-dashboard";
 const AI = "uhm-ai-assistant";
@@ -43,6 +45,20 @@ const ADMIN_COMMAND = commandRegex(["admin"]);
 const PIN_GUIDE = /^(پین\s+راهنما|پین\s+بازی)$/u;
 /** "راهنمای بازی" / "راهنمای ربات" — show the guide. */
 const SHOW_GUIDE = /^(راهنمای\s+بازی|راهنمای\s+ربات)$/u;
+
+/** 1–7 digits (Persian digits allowed): a code guess or a custom duel stake. */
+const NUMBER = /^\d{1,7}$/;
+/** "بات <word>" — a word-chain answer (uhm-admin-dashboard hands it to uhm-wordchain-service). */
+const BOT_WORD = /^\s*بات[ \t]/u;
+
+/**
+ * A group message uhm-admin-dashboard can only record, never handle: no command (/chain, /medals…),
+ * no reply and no "بات <word>" (word-chain candidates), no file (log files wait for the record),
+ * nothing addressed to the bot.
+ */
+const onlyRecorded = (m: any) =>
+  isGroupChat(m?.chat) && !m.document && !addressesBot(m) &&
+  !(typeof m.text === "string" && (m.text.startsWith("/") || BOT_WORD.test(m.text) || m.reply_to_message));
 
 export async function forward(update: unknown) {
   const r = await forwardUpdate(NEXT, update);
@@ -102,14 +118,21 @@ export async function handleUpdate(u: any) {
     (isGroupChat(m?.chat) && Number.isSafeInteger(m.message_id)) ||
     (m?.chat?.type === "private" && ADMIN_COMMAND.test(String(m.text || "")));
   if (dashboardInput) {
-    try {
-      const dr = await forwardUpdate(DASHBOARD, u);
-      if (!dr.ok) throw Error("dashboard unavailable");
-      if ((await dr.json()).handled) return;
-    } catch (e) {
-      console.error("dashboard forwarding failed", String(e));
-      if (dashboardOnly) throw e;
-    }
+    const toDashboard = async (): Promise<boolean> => {
+      try {
+        const dr = await forwardUpdate(DASHBOARD, u);
+        if (!dr.ok) throw Error("dashboard unavailable");
+        return (await dr.json()).handled === true;
+      } catch (e) {
+        console.error("dashboard forwarding failed", String(e));
+        if (dashboardOnly) throw e;
+        return false;
+      }
+    };
+    // A group message the dashboard can only record (no word-chain traffic, no file, not for the
+    // assistant) does not wait for it: the reaction to a number guess used to wait ~0.2 s here.
+    if (!dashboardOnly && onlyRecorded(m)) await background(toDashboard);
+    else if (await toDashboard()) return;
   }
 
   // ── 1b. Assetto Corsa log files (after the dashboard recorded group messages) ──
@@ -129,7 +152,19 @@ export async function handleUpdate(u: any) {
 
   // ── 3. Group messages ────────────────────────────────────────────────────
   if (isGroupChat(m?.chat) && m.from?.id && !m.from.is_bot) {
-    await syncMember(m.chat.id, m.from);
+    // A typed number (code guess, duel guess, custom stake): one database call that also syncs the member.
+    let synced = false;
+    if (typeof m.text === "string" && Number.isSafeInteger(m.message_id) && NUMBER.test(enDigits(m.text.trim()))) {
+      const r = await handleNumericInputs(m);
+      if (r === true) {
+        if (m.reply_to_message?.from?.id && !m.reply_to_message.from.is_bot) {
+          await syncMember(m.chat.id, m.reply_to_message.from);
+        }
+        return;
+      }
+      synced = r === "synced";
+    }
+    if (!synced) await syncMember(m.chat.id, m.from);
     if (m.reply_to_message?.from?.id && !m.reply_to_message.from.is_bot) {
       await syncMember(m.chat.id, m.reply_to_message.from);
     }
@@ -176,8 +211,6 @@ export async function handleUpdate(u: any) {
       }
       return;
     }
-
-    if (m.text && Number.isSafeInteger(m.message_id) && (await handleNumericInputs(m))) return;
 
     // Questions to the bot → AI help assistant.
     if (addressesBot(m) && (await askAssistant(u))) return;
