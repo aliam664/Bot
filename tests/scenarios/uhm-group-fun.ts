@@ -233,6 +233,25 @@ export const scenarios: Scenario[] = [
     fn: { "uhm-admin-dashboard": { __status: 500, __text: "Error" } },
   }),
   S("dashboard declines private /admin -> forward", T(privateMsg(111, "/admin@UHM009_BOT"))),
+  S(
+    "photo whose caption tags the bot -> ai assistant",
+    T(groupMsg(undefined, {
+      photo: [{ file_id: "P1", file_unique_id: "uP1" }],
+      caption: "@UHM009_BOT این ارور چیه؟",
+    })),
+    {
+      changes: "photos tagging/replying to the bot go to uhm-ai-assistant",
+      fn: { "uhm-ai-assistant": { handled: true } },
+    },
+  ),
+  S(
+    "photo reply to the bot with a caption",
+    T(groupMsg(undefined, { photo: [{ file_id: "P2" }], caption: "اینو ببین", ...replyTo(bot) })),
+    {
+      changes: "photos tagging/replying to the bot go to uhm-ai-assistant",
+      fn: { "uhm-ai-assistant": { handled: false } },
+    },
+  ),
   S("dashboard down for group msg -> continue", T(groupMsg("hello")), {
     fn: { "uhm-admin-dashboard": { __status: 500, __text: "x" } },
   }),

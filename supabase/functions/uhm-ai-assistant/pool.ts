@@ -5,6 +5,7 @@ import { ASK_BUDGET_MS, CALL_TIMEOUT_MS, MAX_ANSWER_CHARS, MAX_ATTEMPTS } from "
 import { buildMessages } from "./knowledge.ts";
 import {
   callChat,
+  canSee,
   type ChatMessage,
   classify,
   listModels,
@@ -14,6 +15,8 @@ import {
   type ProviderId,
   PROVIDERS,
   rankModels,
+  type RichMessage,
+  VISION_MODELS,
 } from "./providers.ts";
 import { cleanAnswer, esc, keyHint, redact } from "./text.ts";
 
@@ -31,6 +34,8 @@ export interface CompleteOptions {
   temperature?: number;
   /** Try this provider's slots first (background work spares the members' fast slots). */
   prefer?: string;
+  /** The messages hold an image: only vision-capable models. */
+  vision?: boolean;
 }
 
 interface Candidate {
@@ -72,9 +77,13 @@ export function ask(question: string): Promise<AskResult> {
 }
 
 /** Runs one chat with the best free slot, rotating past slots that are resting or failing. */
-export async function complete(messages: ChatMessage[], o: CompleteOptions = ANSWER): Promise<AskResult> {
+export async function complete(messages: RichMessage[], o: CompleteOptions = ANSWER): Promise<AskResult> {
   const deadline = Date.now() + o.budgetMs;
-  const found: Candidate[] = (await rpc("candidates", { p_limit: o.attempts + 2 })) || [];
+  const found: Candidate[] = o.vision
+    ? ((await rpc("candidates", { p_limit: 12, p_models: VISION_MODELS })
+      .catch(() => rpc("candidates", { p_limit: 12 }))) || [])
+      .filter((c: Candidate) => canSee(c.provider, c.model))
+    : (await rpc("candidates", { p_limit: o.attempts + 2 })) || [];
   const list = o.prefer
     ? [...found.filter((c) => c.provider === o.prefer), ...found.filter((c) => c.provider !== o.prefer)]
     : found;
@@ -86,7 +95,7 @@ export async function complete(messages: ChatMessage[], o: CompleteOptions = ANS
     tried++;
     const r = await callChat(p, c.secret, c.model, messages, {
       maxTokens: o.maxTokens,
-      timeoutMs: Math.min(o.callTimeoutMs, Math.max(2000, deadline - Date.now())),
+      timeoutMs: Math.min(Math.max(o.callTimeoutMs, p.minTimeoutMs || 0), Math.max(2000, deadline - Date.now())),
       ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
     });
     const text = !r.ok ? "" : o.raw ? r.text.trim() : cleanAnswer(r.text, MAX_ANSWER_CHARS);
@@ -144,7 +153,10 @@ export async function validateKey(provider: ProviderId, secret: string): Promise
       kept.push(m);
       continue;
     }
-    const r = await callChat(p, secret, m.model, PING, { maxTokens: 64, timeoutMs: CALL_TIMEOUT_MS });
+    const r = await callChat(p, secret, m.model, PING, {
+      maxTokens: 64,
+      timeoutMs: Math.max(CALL_TIMEOUT_MS, p.minTimeoutMs || 0),
+    });
     if (r.ok) {
       proven = true;
       working = m.model;

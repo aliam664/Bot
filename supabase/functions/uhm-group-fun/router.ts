@@ -4,7 +4,8 @@
 //   1. dashboard traffic → uhm-admin-dashboard (which may hand it to uhm-wordchain-service)
 //      1b. Assetto Corsa log files (log.txt, …) in groups / private chats → uhm-ai-assistant
 //   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses,
-//      then group questions to the bot (reply to the bot / tag) → uhm-ai-assistant
+//      then group questions to the bot (reply to the bot / tag, also photos with such a caption)
+//      → uhm-ai-assistant
 //   3. everything else → uhm-dooz-gateway
 import { BOT_USERNAME, commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
@@ -35,7 +36,8 @@ const DASHBOARD = "uhm-admin-dashboard";
 const AI = "uhm-ai-assistant";
 const NEXT = "uhm-dooz-gateway";
 /** Something that looks like an AI provider API key (never forwarded to the analytics logger). */
-const KEY_LIKE = /AIza[0-9A-Za-z_\-]{35}|gsk_[0-9A-Za-z]{40,}|sk-or-[0-9A-Za-z\-]{32,}/;
+const KEY_LIKE =
+  /AIza[0-9A-Za-z_\-]{35}|AQ\.[0-9A-Za-z_\-]{30,}|gsk_[0-9A-Za-z]{40,}|sk-or-[0-9A-Za-z\-]{32,}|sk-(?:orca|xt)-[0-9A-Za-z_\-]{16,}/;
 const MENTION = new RegExp(`@${BOT_USERNAME}\\b`, "i");
 const DASHBOARD_COMMAND = commandRegex(["dashboard"]);
 /** "/learn …" (text or photo caption): an admin teaching the assistant's knowledge base. */
@@ -82,10 +84,18 @@ const isAdminPrivate = (m: any) =>
   m?.chat?.type === "private" && !!m.from?.id && !m.from.is_bot && String(m.from.id) === String(m.chat.id) &&
   ADMIN_IDS.includes(String(m.from.id));
 
-/** A group message replying to the bot or tagging it (the assistant decides if it is a question). */
-const addressesBot = (m: any) =>
-  typeof m.text === "string" && !m.text.trim().startsWith("/") &&
-  ((!!BOT_ID && Number(m.reply_to_message?.from?.id) === BOT_ID) || MENTION.test(m.text));
+/** A photo, or an image sent as a file. */
+const isImage = (m: any) => !!m?.photo || String(m?.document?.mime_type || "").startsWith("image/");
+
+/**
+ * A group message (or a photo with a caption) replying to the bot or tagging it — the assistant
+ * decides if it is a question.
+ */
+const addressesBot = (m: any) => {
+  const text = typeof m.text === "string" ? m.text : isImage(m) && typeof m.caption === "string" ? m.caption : null;
+  return text !== null && !text.trim().startsWith("/") &&
+    ((!!BOT_ID && Number(m.reply_to_message?.from?.id) === BOT_ID) || MENTION.test(text));
+};
 
 export async function handleUpdate(u: any) {
   const m = u.message;

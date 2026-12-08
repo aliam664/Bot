@@ -171,7 +171,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | `uhm-wordle` | UHM Group Wordle | v6 | 64 KB | **وبهوک جلویی**؛ Wordle گروهی ۳ تا ۹ حرفی، «کلمه‌ی من» در پیوی، راهنمای پین‌شده‌ی v3، **ضدتقلب** (اخطار/محرومیت/اعتراض)، تنظیم وبهوک/دستورات | Telegram + کرون ۵ ثانیه‌ای |
 | `uhm-group-fun` | UHM Group Fun Games | v13 | 69 KB | بازی‌های گروهی (`/quiz` `/word` `/either` `/number` + ریتینگ هوش `/iq`)، لیگ هفتگی، چالش روزانه، دوئل ۱به۱ با شرط امتیاز، راهنما | از `uhm-wordle` |
-| `uhm-ai-assistant` | UHM AI Assistant | جدید | 75 KB | دستیار هوشمند: جواب سوال‌های اعضا درباره‌ی ربات با مخزن کلید رایگان (Gemini، Groq، OpenRouter، Cloudflare)، پنل `/ai` برای ادمین‌ها، صف انتظار و تگ — [جزئیات](docs/AI_ASSISTANT.md) | از `uhm-group-fun` + کرون |
+| `uhm-ai-assistant` | UHM AI Assistant | جدید | 75 KB | دستیار هوشمند: جواب سوال‌های اعضا درباره‌ی ربات با مخزن کلید رایگان (Gemini، Groq، Cloudflare، OpenRouter، xKiro، OrcaRouter، LLM7)، تحلیل عکس، پنل `/ai` برای ادمین‌ها، صف انتظار و تگ — [جزئیات](docs/AI_ASSISTANT.md) | از `uhm-group-fun` + کرون |
 | `uhm-admin-dashboard` | UHM Private Admin Reporting | v5 | 16 KB | ثبت فعالیت گروه‌ها و گزارش خصوصی ادمین؛ ارسال درخواست‌های کلمه‌زنجیره به سرویس مربوط | از `uhm-group-fun` |
 | `uhm-wordchain-service` | UHM Word Chain and Medals | v8 | 40 KB | کلمه‌زنجیره و مسابقه‌ی سرعت (`/chain`)، مدال‌ها، انتشار نتایج | از داشبورد + کرون |
 | `uhm-dooz-gateway` | UHM Group Dooz | v7 | 20 KB | دوز (XO) گروهی با ریتینگ ELO | از `uhm-group-fun` |
