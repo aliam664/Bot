@@ -100,24 +100,32 @@ Deno.test("fast call fails → the step-by-step calls (sync, stake, duel, round,
 Deno.test("production: card work and plain-message records run after the response (EdgeRuntime.waitUntil)", async () => {
   const held: Promise<unknown>[] = [];
   const g = globalThis as any;
-  g.EdgeRuntime = { waitUntil: (p: Promise<unknown>) => held.push(p) };
   const realError = console.error;
-  try {
-    const guess = {
-      ...fast({ kind: "round", id: 88, message_id: 4242, r: { round: OPEN, reaction: "⚡", delete: [], card: 4242 } }),
-    };
-    await run(groupMsg("4321"), { db: guess });
-    assertEquals(held.length, 2, "the dashboard record + the card update");
+  /** Runs one update with EdgeRuntime present; returns how many tasks were handed to waitUntil. */
+  const deferred = async (body: any, extra: Partial<Scenario> = {}) => {
     held.length = 0;
-    await run(groupMsg("4321", replyTo(user(777))), { db: guess });
-    assertEquals(held.length, 1, "a reply may be word-chain traffic: the dashboard is awaited");
-    held.length = 0;
-    await run(groupMsg("/chain"));
-    assertEquals(held.length, 0, "commands wait for the dashboard");
-  } finally {
-    delete g.EdgeRuntime;
-    console.error = () => {};
-    await Promise.allSettled(held); // late fetches outside the scenario just fail quietly
-    console.error = realError;
-  }
+    g.EdgeRuntime = { waitUntil: (p: Promise<unknown>) => held.push(p) };
+    try {
+      await run(body, extra);
+    } finally {
+      delete g.EdgeRuntime;
+      console.error = () => {};
+      await Promise.allSettled(held); // late fetches outside the scenario just fail quietly
+      console.error = realError;
+    }
+    return held.length;
+  };
+  const guess = fast({
+    kind: "round",
+    id: 88,
+    message_id: 4242,
+    r: { round: OPEN, reaction: "⚡", delete: [], card: 4242 },
+  });
+  assertEquals(await deferred(groupMsg("4321"), { db: guess }), 2, "the dashboard record + the card update");
+  assertEquals(
+    await deferred(groupMsg("4321", replyTo(user(777))), { db: guess }),
+    1,
+    "a reply may be word-chain traffic: the dashboard is awaited",
+  );
+  assertEquals(await deferred(groupMsg("/chain")), 0, "commands wait for the dashboard");
 });
