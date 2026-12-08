@@ -6,10 +6,13 @@
 //   groq        https://api.groq.com/openai/v1/
 //   openrouter  https://openrouter.ai/api/v1/                               (only ":free" models)
 //   cloudflare  https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1/   (Workers AI)
+//   xkiro       https://api.xkiro.com/v1/                                   (only access_tier "free")
+//   orcarouter  https://api.orcarouter.ai/v1/                               (only "-free" routes)
+//   llm7        https://api.llm7.io/v1/                                     (only the free "turbo" tier)
 import { redact } from "./text.ts";
 
-export type ProviderId = "gemini" | "groq" | "openrouter" | "cloudflare";
-export const PROVIDER_IDS: ProviderId[] = ["gemini", "groq", "openrouter", "cloudflare"];
+export type ProviderId = "gemini" | "groq" | "openrouter" | "cloudflare" | "xkiro" | "orcarouter" | "llm7";
+export const PROVIDER_IDS: ProviderId[] = ["gemini", "groq", "openrouter", "cloudflare", "xkiro", "orcarouter", "llm7"];
 
 export interface ModelPick {
   model: string;
@@ -41,13 +44,25 @@ export interface Provider {
   dailyReset(now: Date): Date;
   /** Which limit a 429 hits: the model of this key, or the whole key/account. */
   limitScope(daily: boolean, body: string): "model" | "key";
+  /** Keeps only the free models of a model list entry (default: all). */
+  free?(m: any): boolean;
+  /** Models that understand images (OpenAI \`image_url\` parts). Postgres-compatible regex. */
+  vision?: RegExp;
+  /** A slow provider gets at least this long per call (still inside the question's budget). */
+  minTimeoutMs?: number;
+  /** Provider-specific meaning of an error, before the generic rules. */
+  special?(status: number, body: string, now: Date): Verdict | null;
 }
 
 const GEMINI_KEY = /^AIza[0-9A-Za-z_\-]{35}$/;
+/** Google's newer API key format (AI Studio). */
+const GEMINI_KEY_AQ = /^AQ\.[0-9A-Za-z_\-]{30,160}$/;
 const GROQ_KEY = /^gsk_[0-9A-Za-z]{40,64}$/;
 const OPENROUTER_KEY = /^sk-or-(?:v1-)?[0-9A-Za-z]{32,128}$/;
 const CF_ACCOUNT = /^[0-9a-f]{32}$/i;
 const CF_TOKEN = /^[A-Za-z0-9_\-]{30,120}$/;
+const XKIRO_KEY = /^sk-xt-[0-9A-Za-z_\-]{16,160}$/;
+const ORCA_KEY = /^sk-orca-[0-9A-Za-z_\-]{16,160}$/;
 
 /** Next local midnight in a time zone (+1 minute margin). */
 export function nextMidnight(timeZone: string, now: Date): Date {
@@ -90,6 +105,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     dailyReset: (now) => nextMidnight("America/Los_Angeles", now),
     // Gemini limits are per project and model.
     limitScope: () => "model",
+    vision: /^(?:gemini-[0-9]|gemma-4-)/,
   },
   groq: {
     id: "groq",
@@ -111,6 +127,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     dailyReset: (now) => nextMidnight("UTC", now),
     // Groq limits are per organization and model.
     limitScope: () => "model",
+    vision: /^meta-llama\/llama-4-/,
   },
   openrouter: {
     id: "openrouter",
@@ -120,21 +137,30 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     token: (s) => s,
     modelsUrl: () => "https://openrouter.ai/api/v1/models",
     verifyUrl: "https://openrouter.ai/api/v1/key",
+    // The free list changes often (2026-12: Gemma 4, Nemotron 3 / 3.5, Muse, Flint …). Tool-only
+    // and music models never match.
     patterns: [
-      { re: /^google\/gemini[0-9a-z.\-]*:free$/, rank: 30 },
-      { re: /^deepseek\/deepseek-(?:chat|v3)[0-9a-z.\-]*:free$/, rank: 31 },
+      { re: /^google\/gemma-4-31b-it:free$/, rank: 30 },
+      { re: /^google\/gemini[0-9a-z.\-]*:free$/, rank: 31 },
+      { re: /^deepseek\/deepseek-(?:chat|v[0-9])[0-9a-z.\-]*:free$/, rank: 31 },
+      { re: /^nvidia\/nemotron-[0-9.]+-ultra[0-9a-z.\-]*:free$/, rank: 32 },
       { re: /^openai\/gpt-oss-120b:free$/, rank: 32 },
-      { re: /^meta-llama\/llama-3\.3-70b-instruct:free$/, rank: 33 },
+      { re: /^nvidia\/nemotron-[0-9.]+-super[0-9a-z.\-]*:free$/, rank: 33 },
+      { re: /^google\/gemma-4-[0-9a-z\-]+-it:free$/, rank: 33 },
       { re: /^qwen\/qwen3[0-9a-z.\-]*:free$/, rank: 34 },
-      { re: /^(?:z-ai\/glm|moonshotai\/kimi)[0-9a-z.\-]*:free$/, rank: 35 },
+      { re: /^(?:z-ai\/glm|moonshotai\/kimi)[0-9a-z.\-]*:free$/, rank: 34 },
+      { re: /^meta-llama\/llama-3\.3-70b-instruct:free$/, rank: 35 },
+      { re: /^nvidia\/nemotron-[0-9.]+-lightning[0-9a-z.\-]*:free$/, rank: 35 },
     ],
-    defaults: [{ model: "meta-llama/llama-3.3-70b-instruct:free", rank: 33 }],
+    defaults: [{ model: "google/gemma-4-31b-it:free", rank: 30 }],
     extra: () => ({ reasoning: { effort: "low", exclude: true } }),
     // Free-model daily counters reset at 00:00 UTC.
     dailyReset: (now) => nextMidnight("UTC", now),
     // The free quota (20/min, 50 or 1000/day) belongs to the account; "rate-limited
     // upstream" is one busy model.
     limitScope: (_daily, body) => (/upstream/i.test(body) ? "model" : "key"),
+    free: (m) => String(m?.id || "").endsWith(":free"),
+    vision: /(?:gemma-4-|nemotron-[0-9.]+-super-vl|nano-omni|^google\/gemini)/,
   },
   cloudflare: {
     id: "cloudflare",
@@ -154,7 +180,105 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     dailyReset: (now) => nextMidnight("UTC", now),
     limitScope: (daily) => (daily ? "key" : "model"),
   },
+  xkiro: {
+    id: "xkiro",
+    title: "xKiro",
+    emoji: "🟣",
+    chatUrl: () => "https://api.xkiro.com/v1/chat/completions",
+    token: (s) => s,
+    modelsUrl: () => "https://api.xkiro.com/v1/models",
+    // The model list is public; /v1/usage answers 401 for a bad key.
+    verifyUrl: "https://api.xkiro.com/v1/usage",
+    patterns: [
+      { re: /^qwen\/qwen3\.[0-9]+-max(?:-preview)?:free$/, rank: 36 },
+      { re: /^cohere\/command-a-plus$/, rank: 37 },
+      { re: /^qwen\/qwen3\.[0-9]+-(?:plus|flash):free$/, rank: 38 },
+      { re: /^cohere\/command-a$/, rank: 39 },
+    ],
+    defaults: [{ model: "cohere/command-a-plus", rank: 37 }],
+    extra: () => ({}),
+    // Free plan: 5M tokens a day for the account.
+    dailyReset: (now) => nextMidnight("UTC", now),
+    limitScope: (daily) => (daily ? "key" : "model"),
+    free: (m) => m?.access_tier === "free",
+    vision:
+      /^(?:qwen\/qwen3\.(?:[0-9]+-(?:plus|flash|omni[a-z-]*|vl[a-z-]*)|8-max[a-z-]*):free|cohere\/(?:command-a-(?:plus|vision)|aya-vision))/,
+    // Answers may block for a long time (the provider recommends long client timeouts).
+    minTimeoutMs: 20_000,
+    // A paid model on a free account: 403 "premium model" / "requires a paid account" — the
+    // key is fine, only this model is not for us.
+    special: (status, body) =>
+      status === 403 && /premium|paid|upgrade|subscription|plan/i.test(body)
+        ? { outcome: "model_disabled", reason: `model · ${shortError(status, body)}` }
+        : null,
+  },
+  orcarouter: {
+    id: "orcarouter",
+    title: "OrcaRouter",
+    emoji: "🐋",
+    chatUrl: () => "https://api.orcarouter.ai/v1/chat/completions",
+    token: (s) => s,
+    // Needs the key, so it also validates it.
+    modelsUrl: () => "https://api.orcarouter.ai/v1/models",
+    // Only the "-free" routes (without the suffix the paid model is billed).
+    patterns: [
+      { re: /^deepseek\/deepseek-v[0-9.]+-flash-free$/, rank: 40 },
+      { re: /^z-ai\/glm-[0-9.]+-flash-free$/, rank: 41 },
+      { re: /^tencent\/hy[0-9]+(?:-preview)?-free$/, rank: 42 },
+      { re: /^orcarouter\/free$/, rank: 43 },
+    ],
+    defaults: [{ model: "deepseek/deepseek-v4-flash-free", rank: 40 }, { model: "orcarouter/free", rank: 43 }],
+    extra: () => ({}),
+    // 10 requests a minute / 50 a day per free route, reset at 00:00 UTC.
+    dailyReset: (now) => nextMidnight("UTC", now),
+    limitScope: () => "model",
+    free: (m) => /-free$|^orcarouter\/free$/.test(String(m?.id || "")),
+    special: (status, body, now) => {
+      // The account owner has to link an established GitHub account first.
+      if (/err_free_access_denied/.test(body)) {
+        return {
+          outcome: "key_cooldown",
+          until: nextMidnight("UTC", now).toISOString(),
+          reason: `credit · ${shortError(status, body)}`,
+        };
+      }
+      // Prompt too long for the free route: not the slot's fault, try the next one.
+      if (/err_free_prompt_cap/.test(body)) {
+        return {
+          outcome: "error",
+          until: new Date(now.getTime() + 15_000).toISOString(),
+          reason: `error · ${shortError(status, body)}`,
+        };
+      }
+      return null;
+    },
+  },
+  llm7: {
+    id: "llm7",
+    title: "LLM7",
+    emoji: "7️⃣",
+    chatUrl: () => "https://api.llm7.io/v1/chat/completions",
+    token: (s) => s,
+    modelsUrl: () => "https://api.llm7.io/v1/models",
+    patterns: [
+      { re: /^gemma4:[0-9]+b$/, rank: 44 },
+      { re: /^gpt-oss:[0-9]+b$/, rank: 45 },
+      { re: /^mistral-nemo/i, rank: 46 },
+    ],
+    defaults: [{ model: "gemma4:31b", rank: 44 }, { model: "gpt-oss:20b", rank: 45 }],
+    extra: () => ({}),
+    // About 100k tokens a day and 60 requests a minute per token.
+    dailyReset: (now) => nextMidnight("UTC", now),
+    limitScope: (daily) => (daily ? "key" : "model"),
+    // The free tier is "turbo"; "pro" / usage-based models are paid.
+    free: (m) => m?.tier === "turbo" && m?.usage_based_only !== true && (m?.model_type ?? "chat") === "chat",
+    vision: /^gemma4:/,
+  },
 };
+
+/** One regex for every vision-capable model of every provider (sent to the database). */
+export const VISION_MODELS = PROVIDER_IDS.map((p) => PROVIDERS[p].vision?.source).filter(Boolean).join("|");
+export const canSee = (p: ProviderId, model: string) => !!PROVIDERS[p]?.vision?.test(model);
 
 // ─── key detection ───────────────────────────────────────────────────────────────────
 export interface DetectedKey {
@@ -178,7 +302,7 @@ export function detectKey(text: string, forced?: ProviderId | null): DetectedKey
   const want = (p: ProviderId) => !forced || forced === p;
 
   if (want("gemini")) {
-    const k = find(GEMINI_KEY);
+    const k = find(GEMINI_KEY) || find(GEMINI_KEY_AQ);
     if (k) return { provider: "gemini", secret: k };
   }
   if (want("groq")) {
@@ -188,6 +312,14 @@ export function detectKey(text: string, forced?: ProviderId | null): DetectedKey
   if (want("openrouter")) {
     const k = find(OPENROUTER_KEY);
     if (k) return { provider: "openrouter", secret: k };
+  }
+  if (want("xkiro")) {
+    const k = find(XKIRO_KEY);
+    if (k) return { provider: "xkiro", secret: k };
+  }
+  if (want("orcarouter")) {
+    const k = find(ORCA_KEY);
+    if (k) return { provider: "orcarouter", secret: k };
   }
   if (want("cloudflare")) {
     const account = find(CF_ACCOUNT);
@@ -223,9 +355,19 @@ export function rankModels(p: Provider, ids: string[], max = 3): ModelPick[] {
 }
 
 // ─── HTTP ────────────────────────────────────────────────────────────────────────────
+export type ContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+}
+
+/** A message that may also carry images (only for vision-capable models). */
+export interface RichMessage {
+  role: "system" | "user" | "assistant";
+  content: string | ContentPart[];
 }
 
 export interface CallResult {
@@ -243,7 +385,7 @@ export async function callChat(
   p: Provider,
   secret: string,
   model: string,
-  messages: ChatMessage[],
+  messages: RichMessage[],
   opts: { maxTokens: number; timeoutMs: number; temperature?: number },
 ): Promise<CallResult> {
   try {
@@ -331,7 +473,7 @@ export async function listModels(p: Provider, secret: string, timeoutMs = 8000):
     const data = JSON.parse(body);
     const list: any[] = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
     const ids = list
-      .filter((m) => p.id !== "openrouter" || (String(m?.id || "").endsWith(":free")))
+      .filter((m) => !p.free || p.free(m))
       .map((m) => String(m?.id || m?.name || ""))
       .filter(Boolean);
     return { status: "ok", models: ids };
@@ -402,6 +544,8 @@ export function classify(p: Provider, status: number, headers: Headers, body: st
   const text = String(body || "").slice(0, 4000);
   const msg = shortError(status, text);
   const at = (ms: number) => new Date(now.getTime() + ms).toISOString();
+  const own = p.special?.(status, text, now);
+  if (own) return own;
 
   const rateLimited = status === 429 || /RESOURCE_EXHAUSTED/.test(text);
   if (rateLimited) {

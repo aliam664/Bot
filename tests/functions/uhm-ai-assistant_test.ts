@@ -161,6 +161,121 @@ Deno.test("chatter, other users' replies and private users are not claimed", asy
   assert(tgCalls(intro, "sendMessage")[0].text.includes("دستیار راهنمای ربات"));
 });
 
+// ─── photos ──────────────────────────────────────────────────────────────────────────
+const photoMsg = (caption: string | undefined, extra: Record<string, unknown> = {}) =>
+  groupMsg(undefined, {
+    photo: [{ file_id: "SMALL", file_unique_id: "u-small" }, { file_id: "BIG", file_unique_id: "u-big" }],
+    ...(caption === undefined ? {} : { caption }),
+    ...extra,
+  });
+const photoFile = {
+  getFile: { file_id: "BIG", file_path: "photos/file_9.jpg", file_size: 4 },
+  "file_9.jpg": { __status: 200, __text: "JPEG" },
+};
+const geminiSees = { key_id: 1, provider: "gemini", model: "gemini-3.8-flash", secret: FAKE.gemini };
+
+Deno.test("photo question: a vision slot describes it, then the usual flow answers (one question used)", async () => {
+  const candidateCalls: any[] = [];
+  const providerCalls: any[] = [];
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT این صفحه یعنی چی؟") },
+    tg: photoFile,
+    db: {
+      "rpc:uhm_ai_quota_take": { ok: true },
+      "rpc:uhm_ai_candidates": (body: any) => {
+        candidateCalls.push(body);
+        return body.p_models ? [groq, geminiSees] : [geminiSees];
+      },
+    },
+    http: {
+      "generativelanguage.googleapis.com": (body: any) => {
+        providerCalls.push(body);
+        return Array.isArray(body.messages[1].content)
+          ? answer("صفحه‌ی بازی وردل ربات؛ سه ردیف حدس با خونه‌های سبز و زرد.")
+          : answer("خونه‌ی سبز یعنی حرف و جاش درسته، زرد یعنی حرف هست ولی جاش فرق داره.");
+      },
+    },
+  });
+  assertEquals(handled(t), true);
+  // 1. vision: only vision-capable slots (groq's gpt-oss is dropped), the image as a data URI
+  assertEquals(candidateCalls[0].p_limit, 12);
+  assert(typeof candidateCalls[0].p_models === "string" && candidateCalls[0].p_models.includes("gemini"));
+  const seen = providerCalls[0];
+  assertEquals(seen.model, "gemini-3.8-flash");
+  assertEquals(seen.messages[1].content[1], {
+    type: "image_url",
+    image_url: { url: `data:image/jpeg;base64,${btoa("JPEG")}` },
+  });
+  assert(seen.messages[1].content[0].text.includes("این صفحه یعنی چی؟"));
+  assertEquals(tgCalls(t, "getFile")[0].file_id, "BIG");
+  // 2. the answer: caption + description go through the normal knowledge flow
+  assertEquals(candidateCalls[1].p_models, undefined);
+  assert(providerCalls[1].messages[1].content.includes("(عکس: صفحه‌ی بازی وردل ربات"));
+  assertEquals(tgCalls(t, "sendMessage")[0].text, "خونه‌ی سبز یعنی حرف و جاش درسته، زرد یعنی حرف هست ولی جاش فرق داره.");
+  assertEquals(rpcBodies(t, "quota_take").length, 1);
+  assertEquals(rpcBodies(t, "quota_refund").length, 0);
+  assertEquals(rpcBodies(t, "cache_put").length, 2); // the question's and the photo's key
+  assert(rpcBodies(t, "note").some((n) => n.p_what === "photo"));
+  assert(!visible(t).includes(FAKE.gemini));
+});
+
+Deno.test("photo question: cache hit by photo + caption skips the limits and the AI", async () => {
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT") },
+    db: { "rpc:uhm_ai_cache_get": "این عکس وردله." },
+  });
+  assertEquals(tgCalls(t, "sendMessage")[0].text, "این عکس وردله.");
+  assertEquals(rpcBodies(t, "quota_take").length, 0);
+  assertEquals(tgCalls(t, "getFile").length, 0);
+});
+
+Deno.test("photo question: no vision slot → the caption is answered as text; no caption → honest notice", async () => {
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT امتیاز دوز چنده؟") },
+    tg: photoFile,
+    db: {
+      "rpc:uhm_ai_quota_take": { ok: true },
+      "rpc:uhm_ai_candidates": (body: any) => (body.p_models ? [groq] : [groq]),
+      "rpc:uhm_ai_capacity": { available: 1 },
+    },
+    http: { "api.groq.com": answer("برد ۶ و مساوی ۲ امتیاز داره.") },
+  });
+  assertEquals(tgCalls(t, "sendMessage")[0].text, "برد ۶ و مساوی ۲ امتیاز داره.");
+  assertEquals(rpcBodies(t, "quota_take").length, 2);
+  assertEquals(rpcBodies(t, "quota_refund").length, 1); // the photo attempt was given back
+
+  const bare = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT") },
+    tg: photoFile,
+    db: { "rpc:uhm_ai_quota_take": { ok: true }, "rpc:uhm_ai_candidates": [], "rpc:uhm_ai_capacity": { available: 0 } },
+  });
+  assert(tgCalls(bare, "sendMessage")[0].text.includes("نمی‌تونم عکس رو بررسی کنم"));
+  assertEquals(rpcBodies(bare, "quota_refund").length, 1);
+
+  const lost = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT ارور؟") },
+    tg: { getFile: { file_id: "BIG", file_path: "photos/file_9.jpg", file_size: 50 * 1024 * 1024 } },
+    db: { "rpc:uhm_ai_quota_take": { ok: true } },
+  });
+  assert(tgCalls(lost, "sendMessage")[0].text.includes("نتونستم عکس رو باز کنم"));
+});
+
+Deno.test("photo question: an unrelated picture is not answered and costs nothing", async () => {
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT") },
+    tg: photoFile,
+    db: { "rpc:uhm_ai_quota_take": { ok: true }, "rpc:uhm_ai_candidates": [geminiSees] },
+    http: { "generativelanguage.googleapis.com": answer("UNRELATED") },
+  });
+  assert(tgCalls(t, "sendMessage")[0].text.includes("چیزی مربوط به بازی یا ربات ندیدم"));
+  assertEquals(rpcBodies(t, "quota_refund").length, 1);
+  // photos that are not for the bot are not claimed
+  for (const body of [photoMsg(undefined, replyTo(bot)), photoMsg("خخخ", replyTo(bot)), photoMsg("سلام")]) {
+    const x = await run({ request: { headers: hook, body } });
+    assertEquals(handled(x), false);
+  }
+});
+
 Deno.test("admin /ai shows the panel", async () => {
   const t = await run({
     request: { headers: hook, body: privateMsg(ADMIN, "/ai") },
@@ -352,6 +467,15 @@ Deno.test("group-fun: questions go to the assistant and stop there when handled"
 
   const plain = await runFun({ request: { headers: hook, body: groupMsg("سلام") } });
   assertEquals(forwardedTo(plain), ["uhm-admin-dashboard", "uhm-dooz-gateway"]); // no extra hop
+
+  // a photo whose caption tags the bot (or replies to it) also goes to the assistant
+  const photo = await runFun({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT این ارور چیه؟") },
+    fn: { "uhm-ai-assistant": { handled: true } },
+  });
+  assertEquals(forwardedTo(photo), ["uhm-admin-dashboard", "uhm-ai-assistant"]);
+  const quiet = await runFun({ request: { headers: hook, body: photoMsg("عکس ماشینم") } });
+  assertEquals(forwardedTo(quiet), ["uhm-admin-dashboard", "uhm-dooz-gateway"]);
 });
 
 Deno.test("group-fun: a pasted key never travels on, even when the assistant is down", async () => {
@@ -361,6 +485,13 @@ Deno.test("group-fun: a pasted key never travels on, even when the assistant is 
   });
   assertEquals(forwardedTo(t), ["uhm-ai-assistant"]);
   assertEquals(tgCalls(t, "deleteMessage").length, 1);
+  for (const key of [FAKE.xkiro, FAKE.orca, FAKE.geminiAq]) {
+    const k = await runFun({
+      request: { headers: hook, body: privateMsg(ADMIN, key) },
+      fn: { "uhm-ai-assistant": { __status: 500, __body: null } },
+    });
+    assertEquals([forwardedTo(k), tgCalls(k, "deleteMessage").length], [["uhm-ai-assistant"], 1]);
+  }
 
   const admin = await runFun({
     request: { headers: hook, body: privateMsg(ADMIN, "/admin") },

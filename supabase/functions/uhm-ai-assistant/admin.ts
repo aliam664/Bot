@@ -144,12 +144,17 @@ export function keyView(v: any, id: number, note = "") {
 
 export function helpView() {
   const text =
-    `📖 <b>راهنمای گرفتن کلید</b>\n\nدستیار با ۴ سرویس رایگان کار می‌کنه. از هر کدوم می‌تونی چند کلید بدی؛ ربات خودش نوعشون رو تشخیص می‌ده، بهترین مدل‌های رایگان هر کلید رو پیدا می‌کنه و بینشون می‌چرخه.\n\n${KEY_FORMATS}\n\nسرویس رو انتخاب کن تا قدم‌به‌قدم بگم چطور کلید بگیری:`;
+    `📖 <b>راهنمای گرفتن کلید</b>\n\nدستیار با ۷ سرویس رایگان کار می‌کنه. از هر کدوم می‌تونی چند کلید بدی؛ ربات خودش نوعشون رو تشخیص می‌ده، بهترین مدل‌های رایگان هر کلید رو پیدا می‌کنه و بینشون می‌چرخه.\n\n${KEY_FORMATS}\n\nسرویس رو انتخاب کن تا قدم‌به‌قدم بگم چطور کلید بگیری:`;
   const rows = [
     [b(`${PROVIDERS.gemini.emoji} Gemini`, "ai:h:gemini"), b(`${PROVIDERS.groq.emoji} Groq`, "ai:h:groq")],
     [
       b(`${PROVIDERS.openrouter.emoji} OpenRouter`, "ai:h:openrouter"),
       b(`${PROVIDERS.cloudflare.emoji} Cloudflare`, "ai:h:cloudflare"),
+    ],
+    [
+      b(`${PROVIDERS.xkiro.emoji} xKiro`, "ai:h:xkiro"),
+      b(`${PROVIDERS.orcarouter.emoji} OrcaRouter`, "ai:h:orcarouter"),
+      b(`${PROVIDERS.llm7.emoji} LLM7`, "ai:h:llm7"),
     ],
     [b("« پنل", "ai:p")],
   ];
@@ -189,7 +194,11 @@ function addView(provider: ProviderId | null) {
     ? `➕ <b>افزودن کلید ${
       esc(p.title)
     }</b>\n\nکلید رو همین‌جا بفرست. پیامت بلافاصله پاک می‌شه و کلید رمزنگاری‌شده ذخیره می‌شه.${
-      provider === "cloudflare" ? "\n\nAccount ID و توکن رو تو یه پیام بفرست." : ""
+      provider === "cloudflare"
+        ? "\n\nAccount ID و توکن رو تو یه پیام بفرست."
+        : provider === "llm7"
+        ? "\n\nتوکن رو از token.llm7.io بگیر."
+        : ""
     }`
     : `➕ <b>افزودن کلید</b>\n\nکلید رو همین‌جا بفرست؛ نوعش خودکار تشخیص داده می‌شه:\n${KEY_FORMATS}\n\n` +
       `🔒 پیامت بلافاصله پاک می‌شه، کلید فقط رمزنگاری‌شده (Supabase Vault) ذخیره می‌شه و هیچ‌جا کامل نشون داده نمی‌شه.`;
@@ -203,10 +212,12 @@ function addView(provider: ProviderId | null) {
   };
 }
 
+const providerButton = (p: ProviderId) => b(`${PROVIDERS[p].emoji} ${PROVIDERS[p].title}`, `ai:ap:${p}`);
 const providerButtons = () =>
   kb([
-    PROVIDER_IDS.slice(0, 2).map((p) => b(`${PROVIDERS[p].emoji} ${PROVIDERS[p].title}`, `ai:ap:${p}`)),
-    PROVIDER_IDS.slice(2).map((p) => b(`${PROVIDERS[p].emoji} ${PROVIDERS[p].title}`, `ai:ap:${p}`)),
+    PROVIDER_IDS.slice(0, 2).map(providerButton),
+    PROVIDER_IDS.slice(2, 4).map(providerButton),
+    PROVIDER_IDS.slice(4).map(providerButton),
     [b("✖️ انصراف", "ai:cancel")],
   ]);
 
