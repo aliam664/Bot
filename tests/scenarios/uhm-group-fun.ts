@@ -178,6 +178,18 @@ const rounds: Record<string, any> = {
   }),
 };
 
+/** Typed numbers now take one database call (uhm_fun_number_input) and react before the card update. */
+const FAST = "one database call for typed numbers; reaction first";
+const fastNumber = (kind: string, extra: Record<string, any> = {}) => ({
+  "rpc:uhm_fun_number_input": { kind, ...extra },
+});
+/** A guess in round 88 (card 4242): the live step-by-step mocks plus the same answer from the fast call. */
+const numberRound = (r: Record<string, any>) => ({
+  "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+  "rpc:uhm_clean_number_guess": r,
+  ...fastNumber("round", { id: 88, message_id: 4242, r }),
+});
+
 const leaderboard = {
   mode: "week",
   hours_left: 50,
@@ -348,97 +360,95 @@ export const scenarios: Scenario[] = [
   S("دوئل number word", T(groupMsg("دوئل کد", replyTo(user(777)))), {
     db: { "rpc:uhm_duel_create": { duel: duels.setup_zero }, "rpc:uhm_duel_attach": true },
   }),
-  // numeric inputs
+  // numeric inputs: one uhm_fun_number_input call (the live code still makes one call per step, mocked too)
   S("custom stake ok", T(groupMsg("۳۰")), {
-    db: { "rpc:uhm_duel_set_custom_stake": { duel: duels.setup_dice } },
+    changes: FAST,
+    db: {
+      "rpc:uhm_duel_set_custom_stake": { duel: duels.setup_dice },
+      ...fastNumber("stake", { custom: { duel: duels.setup_dice } }),
+    },
   }),
   S("custom stake error", T(groupMsg("30")), {
-    db: { "rpc:uhm_duel_set_custom_stake": { error: "challenger_insufficient", c_avail: 10 } },
+    changes: FAST,
+    db: {
+      "rpc:uhm_duel_set_custom_stake": { error: "challenger_insufficient", c_avail: 10 },
+      ...fastNumber("stake", { custom: { error: "challenger_insufficient", c_avail: 10 } }),
+    },
   }),
   S("duel number guess", T(groupMsg("1234")), {
-    db: { "rpc:uhm_duel_number_guess": { duel: duels.number_play, finished: true } },
+    changes: FAST,
+    db: {
+      "rpc:uhm_duel_number_guess": { duel: duels.number_play, finished: true },
+      ...fastNumber("duel", { duel: { duel: duels.number_play, finished: true } }),
+    },
   }),
   // number code game + tidy game chat (uhm_clean_number_guess: reaction, deletes, moving the card)
   S("fun number guess", T(groupMsg("4321")), {
-    changes: "tidy game chat; Code IQ card",
+    changes: FAST,
     db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_fun_guess": { round: rounds.number_won },
-      "rpc:uhm_clean_number_guess": {
+      ...numberRound({
         round: rounds.number_won,
         win: true,
         reaction: "🏆",
         delete: [701, 702, 703],
         card: 4242,
         relocate: false,
-      },
+      }),
     },
   }),
   S("fun number guess open", T(groupMsg("4320")), {
-    changes: "tidy game chat; Code IQ card",
+    changes: FAST,
     db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
       "rpc:uhm_fun_guess": { round: rounds.number_open },
-      "rpc:uhm_clean_number_guess": {
-        round: rounds.number_open,
-        reaction: "🔥",
-        delete: [690],
-        card: 4242,
-        relocate: false,
-      },
+      ...numberRound({ round: rounds.number_open, reaction: "🔥", delete: [690], card: 4242, relocate: false }),
     },
   }),
   S("fun number guess, nothing to delete", T(groupMsg("4322")), {
-    changes: "tidy game chat; Code IQ card",
-    db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
-      "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "🗿", delete: [], card: 4242 },
-    },
+    changes: FAST,
+    db: numberRound({ round: rounds.number_open, reaction: "🗿", delete: [], card: 4242 }),
   }),
   S("fun number guess duplicate -> 👀 only", T(groupMsg("4323")), {
-    changes: "tidy game chat; Code IQ card",
-    db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
-      "rpc:uhm_clean_number_guess": { error: "dup", reaction: "👀" },
-    },
+    changes: FAST,
+    db: numberRound({ error: "dup", reaction: "👀" }),
   }),
   S("fun number guess moves the card down", T(groupMsg("4324")), {
-    changes: "tidy game chat; Code IQ card",
+    changes: FAST,
     db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
-      "rpc:uhm_clean_number_guess": {
-        round: rounds.number_open,
-        reaction: "⚡",
-        delete: [],
-        card: 4242,
-        relocate: true,
-      },
+      ...numberRound({ round: rounds.number_open, reaction: "⚡", delete: [], card: 4242, relocate: true }),
       "rpc:uhm_clean_number_move": true,
     },
   }),
   S("fun number guess, card already moved by another guess", T(groupMsg("4325")), {
-    changes: "tidy game chat; Code IQ card",
+    changes: FAST,
     db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
-      "rpc:uhm_clean_number_guess": {
-        round: rounds.number_won,
-        reaction: "🏆",
-        delete: [],
-        card: 4242,
-        relocate: true,
-      },
+      ...numberRound({ round: rounds.number_won, reaction: "🏆", delete: [], card: 4242, relocate: true }),
       "rpc:uhm_clean_number_move": false,
     },
   }),
   S("fun number guess, reaction fails", T(groupMsg("4326")), {
-    changes: "tidy game chat; Code IQ card",
-    db: {
-      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
-      "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "🗿", delete: [5], card: 4242 },
-    },
+    changes: FAST,
+    db: numberRound({ round: rounds.number_open, reaction: "🗿", delete: [5], card: 4242 }),
     tg: {
       setMessageReaction: { __status: 400, __body: { ok: false, description: "Bad Request: REACTION_INVALID" } },
       deleteMessages: { __status: 400, __body: { ok: false, description: "Bad Request: message can't be deleted" } },
+    },
+  }),
+  S("fun number guess, number game ban", T(groupMsg("4327")), {
+    changes: FAST,
+    db: {
+      ...fastNumber("banned", {
+        gate: { game: "number", banned: true, ban_game: "number", ban_until: null, disabled: false },
+      }),
+      "rpc:uhm_panel_notice_once": true,
+    },
+  }),
+  S("fun number guess, fast call missing -> step by step", T(groupMsg("4328")), {
+    changes: FAST,
+    db: {
+      "GET uhm_fun_rounds": [{ id: 88, message_id: 4242 }],
+      "rpc:uhm_clean_number_guess": { round: rounds.number_open, reaction: "⚡", delete: [], card: 4242 },
+      "rpc:uhm_fun_number_input": { __status: 500, __body: { message: "boom" } },
     },
   }),
   // /clean: tidy game chat setting (group admins + bot admins)
@@ -473,8 +483,11 @@ export const scenarios: Scenario[] = [
     db: { "rpc:uhm_panel_set_clean": { __status: 500, __body: { message: "boom" } } },
     tg: { getChatMember: { status: "administrator" } },
   }),
-  S("number with no game -> forward", T(groupMsg("5555")), { db: { "GET uhm_fun_rounds": [] } }),
-  S("short number with no stake -> forward", T(groupMsg("12"))),
+  S("number with no game -> forward", T(groupMsg("5555")), {
+    changes: FAST,
+    db: { "GET uhm_fun_rounds": [], ...fastNumber("none") },
+  }),
+  S("short number with no stake -> forward", T(groupMsg("12")), { changes: FAST, db: fastNumber("none") }),
   // duel callbacks
   ...Object.entries(duels).map(([k, d]) =>
     S(`duel cfg renders ${k}`, T(callback(`duel:cfg:41:room:${d.room}`)), {
