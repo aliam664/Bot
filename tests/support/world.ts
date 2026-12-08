@@ -25,7 +25,13 @@ export function installEnv() {
 export type Reply =
   | undefined
   | unknown
-  | { __status: number; __body?: unknown; __text?: string; __headers?: Record<string, string> };
+  | {
+    __status: number;
+    __body?: unknown;
+    /** A raw body: text, or bytes for downloaded files (e.g. a ZIP). */
+    __text?: string | Uint8Array<ArrayBuffer>;
+    __headers?: Record<string, string>;
+  };
 
 export type DbResponder = (
   key: string,
