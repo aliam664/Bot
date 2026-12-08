@@ -1,15 +1,23 @@
 // «🔎 بررسی لاگ»: someone sends Assetto Corsa's log.txt (or errors.txt / custom_shaders_patch.log)
 // in the group or in the bot's private chat → a rule-based diagnosis, no AI.
+// A Custom Shaders Patch crash report (crash_….report, a ZIP of those logs plus race.ini …) is
+// unpacked in memory and its logs go through the same rules, with the car / track of the session.
 //
 // The file is read in memory and forgotten: only the matching lines (user folder and Steam id
 // masked) appear in the reply; nothing is stored. Up to MAX_BYTES; a bigger log is from many
 // sessions — the game rewrites log.txt on every start, so a fresh one is asked for.
-import { isLogFile } from "../_shared/log_file.ts";
+import { isLogFile, REPORT_NAME } from "../_shared/log_file.ts";
 import { tgQuiet } from "./clients.ts";
 import { downloadFile } from "./media.ts";
 import { esc, faNum } from "./text.ts";
+import { isZip, unzip } from "./zip.ts";
 
 export const MAX_BYTES = 2 * 1024 * 1024;
+/** Crash reports are usually 0.2–0.7 MB, up to ~4 MB. */
+export const MAX_REPORT_BYTES = 8 * 1024 * 1024;
+/** Unpacked limits for one report (the logs inside; screenshots / dumps are never unpacked). */
+export const MAX_REPORT_ENTRY = 4 * 1024 * 1024;
+export const MAX_REPORT_TOTAL = 12 * 1024 * 1024;
 /** Lines kept from the end besides every line that matches a rule (the crash is usually last). */
 export const TAIL_LINES = 300;
 const MAX_FINDINGS = 4;
@@ -172,6 +180,16 @@ export interface Report {
   lines: number;
   findings: Finding[];
   gpu: string;
+  /** Crash reports only. */
+  crash?: CrashInfo;
+}
+
+export interface CrashInfo {
+  /** The logs that were checked, best first. */
+  files: string[];
+  car: string;
+  track: string;
+  csp: string;
 }
 
 /** Rule-based diagnosis of a log's text. */
@@ -207,6 +225,75 @@ export function analyzeLog(text: string): Report {
   return { lines: all.length, findings: out.slice(0, MAX_FINDINGS), gpu: gpuOf(all) };
 }
 
+// ─── crash reports ───────────────────────────────────────────────────────────────────────
+/** Text entries of a report that are checked, best first; any other .txt / .log comes after. */
+const REPORT_LOGS = ["log.txt", "custom_shaders_patch.log", "errors.txt", "py_log.txt"];
+const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
+const logRank = (name: string) => {
+  const i = REPORT_LOGS.indexOf(baseName(name).toLowerCase());
+  return i < 0 ? REPORT_LOGS.length : i;
+};
+/** Entries worth unpacking: the logs and race.ini (never screenshots, dumps or configs). */
+export const wantEntry = (name: string) => /\.(txt|log)$/i.test(name) || /(^|[\\/])race\.ini$/i.test(name);
+
+/** `KEY=value` of a section of an .ini file. */
+export function iniValue(ini: string, section: string, key: string): string {
+  let inside = false;
+  for (const raw of ini.replace(/\r/g, "").split("\n")) {
+    const l = raw.trim();
+    const sec = /^\[([^\]]+)\]/.exec(l);
+    if (sec) {
+      inside = sec[1].trim().toUpperCase() === section;
+      continue;
+    }
+    const kv = inside ? /^([A-Z_0-9]+)\s*=\s*(.*)$/i.exec(l) : null;
+    if (kv && kv[1].toUpperCase() === key) return kv[2].replace(/\s*;.*$/, "").trim();
+  }
+  return "";
+}
+
+/** "0.3.0-preview595" from the first lines of a CSP log. */
+export function cspOf(text: string): string {
+  const m = /Custom Shaders Patch,? v?(\d+\.\d+[\w.\-]*)/i.exec(text.slice(0, 20_000));
+  return m ? m[1].replace(/[.,]+$/, "").slice(0, 30) : "";
+}
+
+const safeName = (s: string) => s.replace(/[^\w.\- ]/g, "").slice(0, 60);
+
+/** The rules over every log of a crash report; one finding per rule, from the best log. */
+export function analyzeReport(entries: { name: string; text: string }[]): Report {
+  const logs = entries.filter((e) => /\.(txt|log)$/i.test(e.name))
+    .sort((a, b) => logRank(a.name) - logRank(b.name));
+  const race = entries.find((e) => /(^|[\\/])race\.ini$/i.test(e.name))?.text || "";
+  const byId = new Map<string, Finding>();
+  let lines = 0;
+  let gpu = "";
+  let csp = "";
+  for (const e of logs) {
+    const r = analyzeLog(e.text);
+    lines += r.lines;
+    gpu ||= r.gpu;
+    csp ||= cspOf(e.text);
+    for (const f of r.findings) if (!byId.has(f.id)) byId.set(f.id, f);
+  }
+  const order = (f: Finding) => RULES.findIndex((r) => r.id === f.id);
+  let findings = [...byId.values()].sort((a, b) => order(a) - order(b));
+  if (findings.some((f) => f.id !== "crash" && f.id !== "steam")) findings = findings.filter((f) => f.id !== "crash");
+  const config = iniValue(race, "RACE", "CONFIG_TRACK");
+  const track = safeName(iniValue(race, "RACE", "TRACK"));
+  return {
+    lines,
+    findings: findings.slice(0, MAX_FINDINGS),
+    gpu,
+    crash: {
+      files: logs.map((e) => baseName(e.name)),
+      car: safeName(iniValue(race, "RACE", "MODEL")),
+      track: track && config ? `${track} (${safeName(config)})` : track,
+      csp,
+    },
+  };
+}
+
 const NUM = ["①", "②", "③", "④"];
 const size = (bytes: number) =>
   bytes >= 1024 * 1024
@@ -214,9 +301,30 @@ const size = (bytes: number) =>
     : `${faNum(Math.max(1, Math.round(bytes / 1024)))} کیلوبایت`;
 
 export function reportText(name: string, bytes: number, r: Report): string {
-  const head = `🔎 <b>بررسی لاگ</b> · <code>${esc(name)}</code> · ${size(bytes)} · ${faNum(r.lines)} خط\n━━━━━━━━━━━━━━`;
-  const gpu = r.gpu ? `\n🖥 کارت گرافیک: ${esc(r.gpu)}` : "";
-  const foot = "━━━━━━━━━━━━━━\n🤖 بررسی خودکار (بدون هوش مصنوعی) · اگه حل نشد، ادمین‌ها همین لاگ رو بررسی می‌کنن.";
+  const c = r.crash;
+  const head = c
+    ? `🔎 <b>بررسی گزارش کرش</b> · <code>${esc(name)}</code> · ${size(bytes)} · ${
+      faNum(c.files.length)
+    } فایل لاگ\n━━━━━━━━━━━━━━`
+    : `🔎 <b>بررسی لاگ</b> · <code>${esc(name)}</code> · ${size(bytes)} · ${faNum(r.lines)} خط\n━━━━━━━━━━━━━━`;
+  const facts = [
+    c?.car || c?.track
+      ? `🏁 موقع کرش: ${
+        [c.car && `ماشین «${esc(c.car)}»`, c.track && `پیست «${esc(c.track)}»`].filter(Boolean).join(" · ")
+      }`
+      : "",
+    c?.csp ? `🧩 لایت‌پچ (CSP): ${esc(c.csp)}` : "",
+    r.gpu ? `🖥 کارت گرافیک: ${esc(r.gpu)}` : "",
+  ].filter(Boolean);
+  const gpu = facts.length ? `\n${facts.join("\n")}` : "";
+  const foot = `━━━━━━━━━━━━━━\n🤖 بررسی خودکار (بدون هوش مصنوعی) · اگه حل نشد، ادمین‌ها همین ${
+    c ? "گزارش" : "لاگ"
+  } رو بررسی می‌کنن.`;
+  if (!r.findings.length && c) {
+    return `${head}${gpu}\n\nتو لاگ‌های این گزارش خطای شناخته‌شده‌ای پیدا نکردم 🤔\n` +
+      "یه بار با یه ماشین و پیست اصلی بازی (Kunos) امتحان کنید؛ اگه کرش نکرد، مشکل از همون ماشین یا پیستیه که بالا اومده.\n\n" +
+      `ادمین‌ها بررسی می‌کنن 🙏\n${foot}`;
+  }
   if (!r.findings.length) {
     return `${head}${gpu}\n\nتو این لاگ خطای شناخته‌شده‌ای پیدا نکردم 🤔\n` +
       "اگه بازی کرش کرده، درست بعد از کرش (قبل از اجرای دوباره‌ی بازی) لاگ رو بفرستید — هر بار اجرا، لاگ از نو نوشته می‌شه.\n\n" +
@@ -253,15 +361,34 @@ export async function checkLog(m: any) {
   recent.set(who, Date.now());
   if (recent.size > 500) recent.clear();
 
-  if (Number(doc.file_size || 0) > MAX_BYTES) {
+  const isReport = REPORT_NAME.test(name.trim());
+  const limit = isReport ? MAX_REPORT_BYTES : MAX_BYTES;
+  if (Number(doc.file_size || 0) > limit) {
     return reply(
-      `📄 این لاگ خیلی بزرگه (${
-        size(Number(doc.file_size))
-      }). بازی رو یه بار اجرا کنید تا مشکل پیش بیاد، بعد همون log.txt تازه رو بفرستید.\n\n${HOW_TO}`,
+      isReport
+        ? `📦 این گزارش کرش خیلی بزرگه (${size(Number(doc.file_size))}). به‌جاش log.txt رو بفرستید.\n\n${HOW_TO}`
+        : `📄 این لاگ خیلی بزرگه (${
+          size(Number(doc.file_size))
+        }). بازی رو یه بار اجرا کنید تا مشکل پیش بیاد، بعد همون log.txt تازه رو بفرستید.\n\n${HOW_TO}`,
     );
   }
-  const file = await downloadFile(String(doc.file_id), MAX_BYTES);
+  const file = await downloadFile(String(doc.file_id), limit);
   if (!file) return reply("⚠️ نتونستم فایل رو باز کنم؛ یه بار دیگه بفرستید.");
+  if (isZip(file.bytes)) {
+    await tgQuiet("sendChatAction", { chat_id: m.chat.id, action: "typing" });
+    const entries = await unzip(file.bytes, {
+      want: wantEntry,
+      maxEntryBytes: MAX_REPORT_ENTRY,
+      maxTotalBytes: MAX_REPORT_TOTAL,
+    });
+    const decode = new TextDecoder("utf-8", { fatal: false });
+    const texts = (entries || []).map((e) => ({ name: e.name, text: decode.decode(e.bytes) }))
+      .filter((e) => !e.text.slice(0, 2000).includes("\0"));
+    if (!texts.some((e) => /\.(txt|log)$/i.test(e.name))) {
+      return reply(`⚠️ نتونستم لاگ‌های داخل این فایل رو بخونم.\n\n${HOW_TO}`);
+    }
+    return reply(reportText(name, file.bytes.length, analyzeReport(texts)));
+  }
   const text = new TextDecoder("utf-8", { fatal: false }).decode(file.bytes);
   if (text.slice(0, 2000).includes("\0")) return reply(`⚠️ این فایل متنی نیست.\n\n${HOW_TO}`);
   await tgQuiet("sendChatAction", { chat_id: m.chat.id, action: "typing" });

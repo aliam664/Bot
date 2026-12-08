@@ -234,6 +234,13 @@ export const scenarios: Scenario[] = [
   }),
   S("dashboard declines private /admin -> forward", T(privateMsg(111, "/admin@UHM009_BOT"))),
   S(
+    "CSP crash report -> ai assistant (log check)",
+    T(groupMsg(undefined, {
+      document: { file_id: "R1", file_unique_id: "uR1", file_name: "crash_20261208_182628.report" },
+    })),
+    { changes: "crash_….report files go to the log check", fn: { "uhm-ai-assistant": { handled: true } } },
+  ),
+  S(
     "photo whose caption tags the bot -> ai assistant",
     T(groupMsg(undefined, {
       photo: [{ file_id: "P1", file_unique_id: "uP1" }],
