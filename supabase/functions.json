@@ -57,13 +57,13 @@
   {
     "slug": "uhm-group-fun",
     "name": "uhm-group-fun",
-    "version": 20,
+    "version": 21,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_20/source/supabase/functions/uhm-group-fun/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_21/source/supabase/functions/uhm-group-fun/index.ts",
     "created_at": 1796225883241,
-    "updated_at": 1796681588268
+    "updated_at": 1796716225865
   },
   {
     "slug": "uhm-idle-cleanup",

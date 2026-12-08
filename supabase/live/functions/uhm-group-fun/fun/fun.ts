@@ -34,6 +34,9 @@ import {
 import { ensureGroupGuide } from "../guide.ts";
 import { cleanCallback } from "./clean.ts";
 import { iqBoard, withCodeIq } from "./iq.ts";
+import { background } from "../background.ts";
+import { SUPABASE_URL } from "../../_shared/env.ts";
+import { serviceHeaders } from "../../_shared/supabase.ts";
 
 const FUN_KINDS = ["quiz", "word", "number", "either"];
 
@@ -256,29 +259,87 @@ async function moveNumberCard(chat: number, round: number, old: number, view: an
   return moved === true ? sent.message_id : 0;
 }
 
-export async function handleNumericInputs(m: any): Promise<boolean> {
+/** Result of a typed number: handled, or not handled (true = "the member is already synced"). */
+export type NumericResult = boolean | "synced";
+
+/** false until a fast call fails with 404 (migration not applied yet): then the step-by-step path is used. */
+let fastMissing = false;
+
+/** uhm_fun_number_input: member sync + stake/duel/round checks + clean-up + panel ban + scoring, one trip. */
+async function numberInput(m: any, raw: string): Promise<any | null> {
+  if (fastMissing) return null;
+  const sent = Number(m.date) > 0 ? new Date(Number(m.date) * 1000) : new Date();
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/uhm_fun_number_input`, {
+      method: "POST",
+      headers: serviceHeaders(),
+      body: JSON.stringify({
+        p_chat: m.chat.id,
+        p_user: m.from.id,
+        p_username: m.from.username || null,
+        p_name: playerName(m.from),
+        p_guess: raw,
+        p_msg: m.message_id,
+        p_sent_at: sent.toISOString(),
+      }),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      if (res.status === 404) fastMissing = true;
+      console.error("fun number input", res.status);
+      return null;
+    }
+    const out = await res.json();
+    return out && typeof out === "object" && typeof out.kind === "string" ? out : null;
+  } catch (e) {
+    console.error("fun number input failed", String(e));
+    return null;
+  }
+}
+
+/**
+ * A number typed in a group: custom duel stake, 1v1 duel guess or a guess in the group's code round.
+ * The fast path is one database call; then the reaction goes out at once and the rest (deleting old
+ * guesses, Code IQ, the card) runs after the webhook has answered.
+ */
+export async function handleNumericInputs(m: any): Promise<NumericResult> {
   const raw = enDigits(String(m.text || "").trim());
   if (!/^\d{1,7}$/.test(raw)) return false;
-  const numVal = Number(raw);
 
+  const fast = await numberInput(m, raw);
+  if (!fast) {
+    await syncMember(m.chat.id, m.from);
+    return (await numericStepByStep(m, raw)) || "synced";
+  }
+  if (fast.kind === "stake") {
+    await stakeTyped(m, fast.custom);
+    return true;
+  }
+  if (fast.kind === "duel") {
+    await duelGuessed(m, fast.duel);
+    return true;
+  }
+  if (fast.kind === "banned") {
+    await noticeBanned(m.chat.id, m.from.id, fast.gate); // the guess is ignored; only the player is told
+    return true;
+  }
+  if (fast.kind === "round") {
+    await roundGuessed(m, { id: Number(fast.id), message_id: Number(fast.message_id) }, fast.r);
+    return true;
+  }
+  return "synced";
+}
+
+/** The old path (one call per step); used only while uhm_fun_number_input is unavailable. */
+async function numericStepByStep(m: any, raw: string): Promise<boolean> {
   const custom = await duelRpc("set_custom_stake", {
     p_chat: m.chat.id,
     p_user: m.from.id,
-    p_stake: numVal,
+    p_stake: Number(raw),
   });
   if (custom) {
     await enqueueCleanup(m.chat.id, m.message_id, m.date, "command");
-    if (custom.error) {
-      await tg("sendMessage", { chat_id: m.chat.id, text: duelErrorText(custom) });
-    } else if (custom.duel?.message_id) {
-      try {
-        await tg("editMessageText", {
-          chat_id: m.chat.id,
-          message_id: custom.duel.message_id,
-          ...duelView(custom.duel),
-        });
-      } catch (_) { /* best effort */ }
-    }
+    await stakeTyped(m, custom);
     return true;
   }
 
@@ -292,16 +353,7 @@ export async function handleNumericInputs(m: any): Promise<boolean> {
   });
   if (duelGuess?.duel) {
     await enqueueCleanup(m.chat.id, m.message_id, m.date, "command");
-    try {
-      await tg("editMessageText", {
-        chat_id: m.chat.id,
-        message_id: duelGuess.duel.message_id,
-        ...duelView(duelGuess.duel),
-      });
-      if (duelGuess.finished) {
-        await extendCleanup(m.chat.id, duelGuess.duel.message_id, 15);
-      }
-    } catch (_) { /* best effort */ }
+    await duelGuessed(m, duelGuess);
     return true;
   }
 
@@ -327,22 +379,59 @@ export async function handleNumericInputs(m: any): Promise<boolean> {
     p_guess: raw,
     p_msg: m.message_id,
   });
+  await roundGuessed(m, round, r);
+  return true;
+}
+
+/** Custom stake typed while setting up a duel: the error, or the updated setup card. */
+async function stakeTyped(m: any, custom: any) {
+  if (custom.error) {
+    await tg("sendMessage", { chat_id: m.chat.id, text: duelErrorText(custom) });
+  } else if (custom.duel?.message_id) {
+    try {
+      await tg("editMessageText", {
+        chat_id: m.chat.id,
+        message_id: custom.duel.message_id,
+        ...duelView(custom.duel),
+      });
+    } catch (_) { /* best effort */ }
+  }
+}
+
+/** Guess in a 1v1 number duel: refresh the duel card (kept 15 more minutes when it ended). */
+async function duelGuessed(m: any, duelGuess: any) {
+  try {
+    await tg("editMessageText", {
+      chat_id: m.chat.id,
+      message_id: duelGuess.duel.message_id,
+      ...duelView(duelGuess.duel),
+    });
+    if (duelGuess.finished) {
+      await extendCleanup(m.chat.id, duelGuess.duel.message_id, 15);
+    }
+  } catch (_) { /* best effort */ }
+}
+
+/** Guess in the group round (r = uhm_clean_number_guess): reaction first, then the rest in the background. */
+async function roundGuessed(m: any, round: { id: number; message_id: number }, r: any) {
   if (r?.error === "dup") {
     await react(m.chat.id, m.message_id, "👀"); // somebody already tried this code; not counted
-    return true;
+    return;
   }
-  if (!r?.round) return true;
+  if (!r?.round) return;
 
+  await react(m.chat.id, m.message_id, r.reaction);
   const card = Number(r.card || round.message_id);
-  const extras = Promise.all([react(m.chat.id, m.message_id, r.reaction), deleteMessages(m.chat.id, r.delete)]);
-  // Code IQ: possible codes + digit board on the live card; a win is rated once (fun/iq.ts).
-  const view = await withCodeIq(r.round, m.chat.id);
-  const [, shown] = await Promise.all([
-    extras,
-    r.relocate ? moveNumberCard(m.chat.id, round.id, card, view) : editNumberCard(m.chat.id, card, view),
-  ]);
-  if (r.round.state !== "open" && shown) await extendCleanup(m.chat.id, shown, 15);
-  return true;
+  await background(async () => {
+    const deleted = deleteMessages(m.chat.id, r.delete);
+    // Code IQ: possible codes + digit board on the live card; a win is rated once (fun/iq.ts).
+    const view = await withCodeIq(r.round, m.chat.id);
+    const [, shown] = await Promise.all([
+      deleted,
+      r.relocate ? moveNumberCard(m.chat.id, round.id, card, view) : editNumberCard(m.chat.id, card, view),
+    ]);
+    if (r.round.state !== "open" && shown) await extendCleanup(m.chat.id, shown, 15);
+  });
 }
 
 export async function funCallback(q: any) {
