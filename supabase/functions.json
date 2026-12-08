@@ -2,144 +2,144 @@
   {
     "slug": "uhm-admin-dashboard",
     "name": "uhm-admin-dashboard",
-    "version": 8,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c3b1c2a2-0d3e-4c33-9db0-e2c4ff19786b_8/source/supabase/functions/uhm-admin-dashboard/index.ts",
-    "created_at": 1796248677101,
-    "updated_at": 1796654024664
-  },
-  {
-    "slug": "uhm-ai-assistant",
-    "name": "uhm-ai-assistant",
     "version": 9,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_9/source/supabase/functions/uhm-ai-assistant/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c3b1c2a2-0d3e-4c33-9db0-e2c4ff19786b_9/source/supabase/functions/uhm-admin-dashboard/index.ts",
+    "created_at": 1796248677101,
+    "updated_at": 1796755780833
+  },
+  {
+    "slug": "uhm-ai-assistant",
+    "name": "uhm-ai-assistant",
+    "version": 10,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_10/source/supabase/functions/uhm-ai-assistant/index.ts",
     "created_at": 1796478204843,
-    "updated_at": 1796753972490
+    "updated_at": 1796755782849
   },
   {
     "slug": "uhm-analytics-gateway",
     "name": "uhm-analytics-gateway",
-    "version": 6,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_4c72bdb4-0f2c-4b6f-9644-c1a2785e8b1b_6/source/supabase/functions/uhm-analytics-gateway/index.ts",
-    "created_at": 1796152167221,
-    "updated_at": 1796654029052
-  },
-  {
-    "slug": "uhm-dooz-gateway",
-    "name": "uhm-dooz-gateway",
-    "version": 10,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_9aa98f23-9bc2-4604-a1dc-5545a6d4b5f9_10/source/supabase/functions/uhm-dooz-gateway/index.ts",
-    "created_at": 1796153328890,
-    "updated_at": 1796654030920
-  },
-  {
-    "slug": "uhm-group-cleanup",
-    "name": "uhm-group-cleanup",
-    "version": 5,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_3ac6ac30-6043-4bd3-a7e4-bd53b0d7122e_5/source/supabase/functions/uhm-group-cleanup/index.ts",
-    "created_at": 1796236298548,
-    "updated_at": 1796654032549
-  },
-  {
-    "slug": "uhm-group-fun",
-    "name": "uhm-group-fun",
-    "version": 22,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_22/source/supabase/functions/uhm-group-fun/index.ts",
-    "created_at": 1796225883241,
-    "updated_at": 1796753974381
-  },
-  {
-    "slug": "uhm-idle-cleanup",
-    "name": "uhm-idle-cleanup",
-    "version": 4,
-    "status": "ACTIVE",
-    "verify_jwt": false,
-    "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_d8b983a6-bf06-425e-af23-382d8105a081_4/source/supabase/functions/uhm-idle-cleanup/index.ts",
-    "created_at": 1796254239280,
-    "updated_at": 1796654036361
-  },
-  {
-    "slug": "uhm-notification-worker",
-    "name": "uhm-notification-worker",
     "version": 7,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b07ae43d-7b93-4a18-8fe8-d9cbb8f1c20e_7/source/supabase/functions/uhm-notification-worker/index.ts",
-    "created_at": 1796149564352,
-    "updated_at": 1796654038178
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_4c72bdb4-0f2c-4b6f-9644-c1a2785e8b1b_7/source/supabase/functions/uhm-analytics-gateway/index.ts",
+    "created_at": 1796152167221,
+    "updated_at": 1796755784234
   },
   {
-    "slug": "uhm-panel",
-    "name": "uhm-panel",
-    "version": 3,
+    "slug": "uhm-dooz-gateway",
+    "name": "uhm-dooz-gateway",
+    "version": 11,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c5b087a4-812d-4982-95f1-54758f5e0158_3/source/supabase/functions/uhm-panel/index.ts",
-    "created_at": 1796548874906,
-    "updated_at": 1796654039929
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_9aa98f23-9bc2-4604-a1dc-5545a6d4b5f9_11/source/supabase/functions/uhm-dooz-gateway/index.ts",
+    "created_at": 1796153328890,
+    "updated_at": 1796755785785
   },
   {
-    "slug": "uhm-rank-tags",
-    "name": "uhm-rank-tags",
+    "slug": "uhm-group-cleanup",
+    "name": "uhm-group-cleanup",
     "version": 6,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_826823ce-ebc5-4741-9947-e79958e56585_6/source/supabase/functions/uhm-rank-tags/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_3ac6ac30-6043-4bd3-a7e4-bd53b0d7122e_6/source/supabase/functions/uhm-group-cleanup/index.ts",
+    "created_at": 1796236298548,
+    "updated_at": 1796755787090
+  },
+  {
+    "slug": "uhm-group-fun",
+    "name": "uhm-group-fun",
+    "version": 23,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_23/source/supabase/functions/uhm-group-fun/index.ts",
+    "created_at": 1796225883241,
+    "updated_at": 1796755788649
+  },
+  {
+    "slug": "uhm-idle-cleanup",
+    "name": "uhm-idle-cleanup",
+    "version": 5,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_d8b983a6-bf06-425e-af23-382d8105a081_5/source/supabase/functions/uhm-idle-cleanup/index.ts",
+    "created_at": 1796254239280,
+    "updated_at": 1796755790035
+  },
+  {
+    "slug": "uhm-notification-worker",
+    "name": "uhm-notification-worker",
+    "version": 8,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b07ae43d-7b93-4a18-8fe8-d9cbb8f1c20e_8/source/supabase/functions/uhm-notification-worker/index.ts",
+    "created_at": 1796149564352,
+    "updated_at": 1796755791332
+  },
+  {
+    "slug": "uhm-panel",
+    "name": "uhm-panel",
+    "version": 4,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_c5b087a4-812d-4982-95f1-54758f5e0158_4/source/supabase/functions/uhm-panel/index.ts",
+    "created_at": 1796548874906,
+    "updated_at": 1796755793055
+  },
+  {
+    "slug": "uhm-rank-tags",
+    "name": "uhm-rank-tags",
+    "version": 7,
+    "status": "ACTIVE",
+    "verify_jwt": false,
+    "import_map": false,
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_826823ce-ebc5-4741-9947-e79958e56585_7/source/supabase/functions/uhm-rank-tags/index.ts",
     "created_at": 1796247872920,
-    "updated_at": 1796654041615
+    "updated_at": 1796755794363
   },
   {
     "slug": "uhm-telegram-booking",
     "name": "uhm-telegram-booking",
-    "version": 11,
+    "version": 12,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_e6c279e1-777c-4515-a519-ff82b0a1a670_11/source/supabase/functions/uhm-telegram-booking/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_e6c279e1-777c-4515-a519-ff82b0a1a670_12/source/supabase/functions/uhm-telegram-booking/index.ts",
     "created_at": 1796147296285,
-    "updated_at": 1796654043602
+    "updated_at": 1796755795895
   },
   {
     "slug": "uhm-wordchain-service",
     "name": "uhm-wordchain-service",
-    "version": 11,
+    "version": 12,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_2f5d8893-fe14-492d-94d8-350ce74f50b0_11/source/supabase/functions/uhm-wordchain-service/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_2f5d8893-fe14-492d-94d8-350ce74f50b0_12/source/supabase/functions/uhm-wordchain-service/index.ts",
     "created_at": 1796250208544,
-    "updated_at": 1796654045470
+    "updated_at": 1796755797290
   },
   {
     "slug": "uhm-wordle",
     "name": "uhm-wordle",
-    "version": 10,
+    "version": 11,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b1099054-feed-4502-8d53-c76e2220fb3e_10/source/supabase/functions/uhm-wordle/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b1099054-feed-4502-8d53-c76e2220fb3e_11/source/supabase/functions/uhm-wordle/index.ts",
     "created_at": 1796419944662,
-    "updated_at": 1796681590371
+    "updated_at": 1796755798799
   }
 ]
