@@ -343,14 +343,25 @@ const inbox = [
   { id: 5, user: 777, reply: null, kind: "text", body: "خخخخ", at: "2026-12-06T11:00:00Z" },
 ];
 
-Deno.test("learning job: only Q&A conversations reach the model, anonymous; cards saved, messages done", async () => {
+Deno.test("learning job: only Q&A conversations reach the model, anonymous; invented cards dropped, a judge checks the rest", async () => {
   let transcript = "";
+  let judged: any[] = [];
   const t = await run({
     request: { headers: job, body: {} },
     db: {
       "rpc:uhm_ai_kb_is_due": true,
       "rpc:uhm_ai_kb_claim": { ok: true, chat_id: GROUP, calls_left: 40, auto_approve: true },
-      "rpc:uhm_ai_kb_inbox_take": inbox,
+      "rpc:uhm_ai_kb_inbox_take": [
+        ...inbox,
+        {
+          id: 6,
+          user: 7999822666,
+          reply: null,
+          kind: "text",
+          body: "مشکل ارور دارم؟ ۱۲۳۴",
+          at: "2026-12-06T10:03:00Z",
+        },
+      ],
       "rpc:uhm_ai_candidates": [gemini, {
         key_id: 2,
         provider: "groq",
@@ -379,15 +390,45 @@ Deno.test("learning job: only Q&A conversations reach the model, anonymous; card
                 c: "نصب",
                 k: "cm dotnet",
                 p: ["P1"],
+                e: ["دات نت ۴.۸ رو نصب کن"],
                 s: 92,
                 ok: true,
+                adm: true,
               },
-              { t: 1, q: "تنظیم پیشنهادی CM", a: "تیک گزینه‌ی X رو بزن", c: "تنظیمات", s: 70 },
+              // invented: the link is nowhere in the conversation
+              {
+                t: 1,
+                q: "دانلود Content Manager",
+                a: "از https://assettocorsa.club/content-manager بگیر",
+                c: "نصب",
+                e: ["دات نت ۴.۸ رو نصب کن"],
+                s: 95,
+                adm: true,
+              },
+              // no evidence at all
+              { t: 1, q: "تنظیم پیشنهادی CM", a: "تیک گزینه‌ی X رو بزن", c: "تنظیمات", s: 90 },
+              { t: 1, q: "کدوم تنظیم CM رو بزنم", a: "این تنظیم رو هم بزن", e: ["این تنظیم رو هم بزن"], s: 80 },
+              { t: 1, q: "CM بعد از نصب دات نت", a: "این تنظیم رو هم بزن", e: ["این تنظیم رو هم بزن"], s: 75 },
             ],
           }),
           1234,
         );
       },
+      "generativelanguage.googleapis.com": geminiHost({
+        chat: (body: any) => {
+          judged = JSON.parse(body.messages[1].content.split("کارت‌ها:\n")[1]);
+          return answer(
+            JSON.stringify({
+              checks: [
+                { i: 0, keep: true, s: 90 },
+                { i: 1, keep: false, s: 20, why: "نامشخص" },
+                { i: 2, keep: true, s: 80 },
+              ],
+            }),
+            100,
+          );
+        },
+      }),
       "proj.supabase.co": { __status: 200, __body: { Key: "uhm-ai-kb/cards/41/u3.jpg" } },
     },
   });
@@ -398,32 +439,69 @@ Deno.test("learning job: only Q&A conversations reach the model, anonymous; card
     embeddings: false,
     drafts: false,
   });
-  assertEquals(providerCalls(t).length, 0, "background analysis prefers Groq");
-  assertEquals(fetches(t).filter((e) => e.url.includes("api.groq.com")).length, 1);
+  assertEquals(fetches(t).filter((e) => e.url.includes("api.groq.com")).length, 1, "the extraction prefers Groq");
+  assertEquals(providerCalls(t).length, 1, "the judge is another provider");
   assertEquals(
     transcript,
     "## T1\nA: سلام کسی میدونه چرا Content Manager باز نمیشه؟\nB★ ↩A: دات نت ۴.۸ رو نصب کن، این تنظیم رو هم بزن\n" +
       "B★ ↩A: [📷P1]\nA ↩B★: ✔ مرسی درست شد",
   );
   assert(!transcript.includes("خخخ"), "chit-chat never reaches the model");
+  assert(!transcript.includes("۱۲۳۴"), "the test account never reaches the model");
+  assertEquals(judged.map((c) => c.q), ["Content Manager باز نمی‌شه", "کدوم تنظیم CM رو بزنم", "CM بعد از نصب دات نت"]);
   const adds = rpcBodies(t, "kb_card_add");
-  assertEquals(adds.map((a) => [a.p_status, a.p_source, a.p_confidence]), [["approved", "auto", 92], [
-    "pending",
-    "auto",
-    70,
-  ]]);
+  assertEquals(adds.map((a) => [a.p_status, a.p_source, a.p_confidence, a.p_problem]), [
+    ["approved", "auto", 90, "Content Manager باز نمی‌شه"],
+    ["pending", "auto", 75, "CM بعد از نصب دات نت"],
+  ]);
   assertEquals(adds[0].p_photos, [{ file_id: "file-3", uid: "u3" }]);
   const upload = fetches(t).find((e) => e.url.includes("/storage/v1/object/uhm-ai-kb/"));
   assertEquals(upload.url, "https://proj.supabase.co/storage/v1/object/uhm-ai-kb/cards/41/u3.jpg");
   assertEquals(rpcBodies(t, "kb_card_update")[0].p_photos[0].path, "cards/41/u3.jpg");
-  assertEquals(rpcBodies(t, "kb_inbox_done")[0].p_ids.sort(), [1, 2, 3, 4, 5]);
-  assertEquals(rpcBodies(t, "kb_note").map((n) => [n.p_scope, n.p_n]), [["kb_calls", 1], ["kb_tokens", 1234], [
+  assertEquals(rpcBodies(t, "kb_inbox_done")[0].p_ids.sort(), [1, 2, 3, 4, 5, 6]);
+  assertEquals(rpcBodies(t, "kb_note").map((n) => [n.p_scope, n.p_n]), [["kb_calls", 2], ["kb_tokens", 1334], [
     "kb_cards",
     2,
   ]]);
   const notice = tgCalls(t, "sendMessage");
   assertEquals(notice.map((m) => m.chat_id), [111, 222]);
   assertEquals(notice[0].reply_markup.inline_keyboard[0][0].callback_data, "ai:kbr:0");
+});
+
+Deno.test("learning job: without the judge's verdict nothing goes live", async () => {
+  const t = await run({
+    request: { headers: job, body: {} },
+    db: {
+      "rpc:uhm_ai_kb_is_due": true,
+      "rpc:uhm_ai_kb_claim": { ok: true, chat_id: GROUP, calls_left: 1, auto_approve: true },
+      "rpc:uhm_ai_kb_inbox_take": inbox,
+      "rpc:uhm_ai_candidates": [{ key_id: 2, provider: "groq", model: "llama-3.3-70b-versatile", secret: FAKE.groq }],
+      "rpc:uhm_ai_kb_search": { rev: 1, items: [] },
+      "rpc:uhm_ai_kb_card_add": { id: 43 },
+      "rpc:uhm_ai_kb_notify_claim": true,
+    },
+    tg: { getChatAdministrators: [{ user: { id: 20, is_bot: false }, status: "administrator" }] },
+    http: {
+      "api.groq.com": answer(JSON.stringify({
+        cards: [{
+          t: 1,
+          q: "Content Manager باز نمی‌شه",
+          a: "دات‌نت ۴.۸ رو نصب کن",
+          c: "نصب",
+          e: ["دات نت ۴.۸ رو نصب کن"],
+          s: 95,
+          ok: true,
+          adm: true,
+        }],
+      })),
+    },
+  });
+  assertEquals(
+    fetches(t).filter((e) => e.url.includes("api.groq.com")).length,
+    1,
+    "daily budget: no call left to judge",
+  );
+  assertEquals(rpcBodies(t, "kb_card_add").map((a) => [a.p_status, a.p_confidence]), [["pending", 70]]);
 });
 
 Deno.test("learning job: nothing worth asking about → no AI call; no free key → messages wait", async () => {

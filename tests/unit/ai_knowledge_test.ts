@@ -8,6 +8,7 @@ installEnv();
 const kb = await import("../../supabase/functions/uhm-ai-assistant/kb.ts");
 const learn = await import("../../supabase/functions/uhm-ai-assistant/kb_learn.ts");
 const admin = await import("../../supabase/functions/uhm-ai-assistant/kb_admin.ts");
+const judge = await import("../../supabase/functions/uhm-ai-assistant/kb_judge.ts");
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 6, 10, 0) + min * 60_000).toISOString();
 const row = (id: number, user: number, body: string, min: number, extra: Record<string, unknown> = {}) => ({
@@ -125,10 +126,81 @@ Deno.test("model output: lenient JSON, invalid cards dropped, statuses", () => {
   assertEquals([cards[0].c, cards[0].p, cards[0].ok, cards[1].c], ["نصب", ["P1"], true, "سایر"]);
   assertEquals(learn.parseCards("not json"), null);
   assertEquals(learn.parseCards('{"cards":[]}'), []);
-  assertEquals(learn.statusFor(cards[0], true), "approved");
-  assertEquals(learn.statusFor(cards[0], false), "pending");
-  assertEquals(learn.statusFor(cards[1], true), "pending");
+  assertEquals([cards[0].t, cards[1].t, cards[0].e], [1, 0, []]);
+  const sure = { verified: true, vs: 90, admin: true };
+  assertEquals(learn.statusFor({ ...cards[0], adm: true }, true, sure), "approved");
+  assertEquals(learn.statusFor({ ...cards[0], adm: true }, false, sure), "pending");
+  assertEquals(learn.statusFor(cards[0], true, sure), "pending", "the model did not say an admin answered");
+  assertEquals(learn.statusFor({ ...cards[0], adm: true }, true, { ...sure, admin: false }), "pending", "no ★ in it");
+  assertEquals(learn.statusFor({ ...cards[0], adm: true }, true, { ...sure, vs: 70 }), "pending", "judge unsure");
+  assertEquals(learn.statusFor({ ...cards[0], adm: true }, true, { ...sure, vs: 40 }), null, "judge says weak");
+  assertEquals(learn.statusFor({ ...cards[0], adm: true }, true, { verified: false, vs: 0, admin: true }), "pending");
+  assertEquals(learn.statusFor(cards[1], true, { verified: false, vs: 0, admin: true }), null, "unverified + unsure");
+  assertEquals(learn.statusFor(cards[0], true), "pending", "never live without the checks");
   assertEquals(learn.statusFor({ ...cards[1], s: 30 }, true), null);
+});
+
+Deno.test("judge: invented links, numbers and menus are caught; the admin's own facts pass", () => {
+  const source =
+    "## T1\nA: چطور آنلاین بازی کنم؟ لانچر لازمه؟\nB★ ↩A: آموزش کامل تو سایت هست https://gamenub.ir/assetto-corsa/\n" +
+    "B★: اول مشخصات سیستمت رو بفرست. روی ۱۳۵ بذار، x2";
+  assertEquals(judge.grounding("آموزش: https://gamenub.ir/assetto-corsa/ — درصد رو 135 بذار و x2.", source), {
+    ok: true,
+    issues: [],
+  });
+  const fake = judge.grounding(
+    "1. Content Manager رو از https://assettocorsa.club/content-manager نصب کن.\n" +
+      "2. پورت 9600 (UDP) رو تو Port Forwarding باز کن و تو Server Browser گزینه‌ی Enable Online Official رو بزن.",
+    source,
+  );
+  assertEquals(fake.ok, false);
+  assert(fake.issues.includes("link:assettocorsa.club/content-manager"), fake.issues.join());
+  assert(fake.issues.includes("number:9600"), fake.issues.join());
+  assert(fake.issues.some((i: string) => i.startsWith("terms:")), fake.issues.join());
+  assert(judge.grounding("مراحل: 1. برو تو Settings 2. Video رو باز کن", source).ok, "step numbers and UI words");
+
+  assert(judge.evidenceFound(["آموزش کامل تو سایت هست"], source));
+  assert(judge.evidenceFound(["اول مشخصات سیستمت رو بفرستید"], source), "small wording changes");
+  assert(!judge.evidenceFound(["پورت ۹۶۰۰ رو باز کن"], source));
+  assert(!judge.evidenceFound([], source));
+  const card = {
+    t: 1,
+    q: "آنلاین بازی",
+    a: "https://gamenub.ir/assetto-corsa/",
+    c: "نصب",
+    k: "",
+    p: [],
+    s: 90,
+    ok: true,
+    adm: true,
+    e: ["آموزش کامل تو سایت هست"],
+  };
+  assertEquals(learn.rejectReason(card, source), null);
+  assertEquals(learn.rejectReason({ ...card, e: [] }, source), "evidence");
+  assertEquals(learn.rejectReason({ ...card, a: "پورت 9600 رو باز کن" }, source), "number:9600");
+});
+
+Deno.test("judge: verdicts and drafts read leniently; test accounts never teach", () => {
+  assertEquals(
+    judge.parseChecks('```json\n{"checks":[{"i":1,"keep":true,"s":"88","why":" ok "},{"i":7,"keep":true}]}```', 3),
+    [{ keep: false, s: 0, why: "not judged" }, { keep: true, s: 88, why: "ok" }, {
+      keep: false,
+      s: 0,
+      why: "not judged",
+    }],
+  );
+  assertEquals(judge.parseChecks("nope", 1), null);
+  const d = judge.parseDraft(
+    '{"keep":true,"q":"  بازی موقع اسکرین‌شات کرش می‌کنه ","a":"کیفیت اسکرین‌شات رو مثل عکس کم کن","c":"خطا","k":"اسکرین شات,کرش","p":["P1"],"s":91}',
+  )!;
+  assertEquals([d.keep, d.q, d.c, d.p, d.s], [true, "بازی موقع اسکرین‌شات کرش می‌کنه", "خطا", ["P1"], 91]);
+  assertEquals(judge.parseDraft('{"keep":true,"q":"یه سوال طولانی","a":"بیا پی وی"}')!.keep, false, "not a solution");
+  assertEquals(judge.parseDraft('{"keep":true,"q":"x","a":"y","c":"؟"}')!.c, "سایر");
+  assert(judge.ignoredUser(7999822666) && judge.ignoredUser("7999822666"));
+  assert(judge.ignoredUser(42, 42), "the bot itself");
+  assert(!judge.ignoredUser(7244631843) && !judge.ignoredUser(null));
+  const msgs = judge.verifyMessages("## T1\nA: سوال؟", [{ q: "سوال", a: "جواب" }]);
+  assert(msgs[0].content.includes("ساختگیه") && msgs[1].content.includes('[{"i":0,"q":"سوال","a":"جواب"}]'));
 });
 
 Deno.test("Telegram Desktop export → inbox rows", () => {
