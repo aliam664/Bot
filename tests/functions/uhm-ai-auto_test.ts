@@ -399,3 +399,122 @@ Deno.test("panel: edit a ready answer's words through a private-chat session", a
   const reply = tgCalls(t, "sendMessage")[0];
   assert(reply.text.includes("کلمه‌ها ذخیره شد"));
 });
+
+// ─── photos, replies of others, the recent conversation, unanswered ─────────────────
+const geminiSees = { key_id: 1, provider: "gemini", model: "gemini-2.5-flash", secret: FAKE.gemini };
+const photoTg = {
+  getChatAdministrators: admins,
+  getFile: { file_id: "PH", file_path: "photos/file_3.jpg", file_size: 4 },
+  "file_3.jpg": { __status: 200, __text: "JPEG" },
+};
+
+Deno.test("auto: a photo is queued and waits; when due a vision model reads it, then the cards answer", async () => {
+  const fresh = await run({
+    request: { headers: job, body: { auto: true } },
+    db: { ...take([item(1, "", { photo: "PH" })]) },
+    tg: { getChatAdministrators: admins },
+  });
+  assertEquals(rpcBodies(fresh, "auto_wait")[0].p_level, "plain", "a photo without a caption still waits");
+
+  const prompts: any[] = [];
+  const t = await run({
+    request: { headers: job, body: { auto: true } },
+    db: {
+      ...take([item(1, "", { state: "wait", level: "plain", photo: "PH" })]),
+      "rpc:uhm_ai_auto_context": { ...cleanCtx, around: ["کسی می‌دونه فرمون چرا برعکسه", "منم دیروز داشتم"] },
+      "rpc:uhm_ai_auto_quota": { ok: true },
+      "rpc:uhm_ai_kb_search": { rev: 4, items: [wheel] },
+      "rpc:uhm_ai_kb_emb_key": { key_id: 3, secret: FAKE.gemini },
+      "rpc:uhm_ai_kb_semantic": { items: [{ ...wheel, sim: 0.84 }] },
+      "rpc:uhm_ai_candidates": [geminiSees],
+    },
+    tg: photoTg,
+    http: {
+      "generativelanguage.googleapis.com": gem((body) => {
+        prompts.push(body.messages);
+        return prompts.length === 1
+          ? answer("پنجره‌ی تنظیمات Controls تو Content Manager؛ فرمون برعکس می‌چرخه و خطای Invert دیده می‌شه.")
+          : answer("تو Content Manager برو Controls و تیک Invert رو بزن. [[1]]");
+      }),
+    },
+  });
+  assertEquals(prompts.length, 2, "vision, then the answer");
+  assert(JSON.stringify(prompts[0]).includes("image_url"));
+  assert(prompts[1][1].content.includes("(عکس: پنجره‌ی تنظیمات Controls"), "the description joins the question");
+  assert(prompts[1][1].content.includes("گفتگوی چند دقیقه‌ی اخیر گروه"), "recent conversation as context");
+  assertEquals(groupSends(t).length, 1);
+  const f = rpcBodies(t, "auto_finish")[0];
+  assertEquals([f.p_outcome, f.p_ai], ["answer", 2]);
+});
+
+Deno.test("auto: a showcase photo without a question stays unanswered (one vision call)", async () => {
+  const t = await run({
+    request: { headers: job, body: { auto: true } },
+    db: {
+      ...take([item(1, "", { state: "wait", level: "plain", photo: "PH" })]),
+      "rpc:uhm_ai_auto_context": cleanCtx,
+      "rpc:uhm_ai_auto_quota": { ok: true },
+      "rpc:uhm_ai_candidates": [geminiSees],
+    },
+    tg: photoTg,
+    http: { "generativelanguage.googleapis.com": gem(() => answer("یه پورشه‌ی قرمز تو غروب کنار دریا، نور قشنگ.")) },
+  });
+  assertEquals(groupSends(t).length, 0);
+  assertEquals(finishes(t), [[1, "skip", "photo_showcase"]]);
+});
+
+Deno.test("auto: «منم همین مشکلو دارم» does not silence the bot; a real reply does", async () => {
+  const base = {
+    ...take([item(1, "فرمونم برعکس میچرخه چیکار کنم", { state: "wait", level: "plain" })]),
+    "rpc:uhm_ai_auto_quota": { ok: true },
+    "rpc:uhm_ai_kb_search": { rev: 4, items: [wheel] },
+    "rpc:uhm_ai_kb_emb_key": { key_id: 3, secret: FAKE.gemini },
+    "rpc:uhm_ai_kb_semantic": { items: [{ ...wheel, sim: 0.84 }] },
+    "rpc:uhm_ai_candidates": [gemini],
+  };
+  const http = {
+    "generativelanguage.googleapis.com": gem(() =>
+      answer("تو Content Manager برو Controls و تیک Invert رو بزن. [[1]]")
+    ),
+  };
+  const metoo = await run({
+    request: { headers: job, body: { auto: true } },
+    db: {
+      ...base,
+      "rpc:uhm_ai_auto_context": { ...cleanCtx, replies: [{ kind: "text", body: "منم همین مشکلو دارم" }] },
+    },
+    tg: { getChatAdministrators: admins },
+    http,
+  });
+  assertEquals(groupSends(metoo).length, 1);
+
+  const real = await run({
+    request: { headers: job, body: { auto: true } },
+    db: {
+      ...base,
+      "rpc:uhm_ai_auto_context": { ...cleanCtx, replies: [{ kind: "text", body: "از کنترلز تیک invert رو بزن" }] },
+    },
+    tg: { getChatAdministrators: admins },
+    http,
+  });
+  assertEquals(groupSends(real).length, 0);
+  assertEquals(finishes(real), [[1, "skip", "answered"]]);
+});
+
+Deno.test("auto: a real question without a card goes to «❓ بی‌جواب‌ها»", async () => {
+  const t = await run({
+    request: { headers: job, body: { auto: true } },
+    db: {
+      ...take([item(1, "سرور آنلاین وصل نمیشه ارور checksum میده چیکار کنم", { state: "wait", level: "plain" })]),
+      "rpc:uhm_ai_auto_context": cleanCtx,
+      "rpc:uhm_ai_auto_quota": { ok: true },
+      "rpc:uhm_ai_kb_search": { rev: 4, items: [] },
+      "rpc:uhm_ai_kb_emb_key": { key_id: 3, secret: FAKE.gemini },
+      "rpc:uhm_ai_kb_semantic": { items: [] },
+    },
+    tg: { getChatAdministrators: admins },
+    http: { "generativelanguage.googleapis.com": gem() },
+  });
+  assertEquals(finishes(t), [[1, "skip", "unsure"]]);
+  assertEquals(rpcBodies(t, "kb_unanswered_add")[0].p_question, "سرور آنلاین وصل نمیشه ارور checksum میده چیکار کنم");
+});

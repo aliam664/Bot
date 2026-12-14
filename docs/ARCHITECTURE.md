@@ -2,21 +2,24 @@
 
 # 🏗 معماری کد
 
-این سند می‌گوید کد ربات کجاست، هر فایل چه کاری می‌کند و یک آپدیت تلگرام از کجا به کجا می‌رود. برای افزودن قابلیت تازه، [`ADDING_FEATURES.md`](ADDING_FEATURES.md) را ببینید.
+این سند می‌گوید کد ربات کجاست، هر فایل چه کاری می‌کند و یک آپدیت تلگرام از کجا به کجا می‌رود. برای افزودن قابلیت تازه،
+[`ADDING_FEATURES.md`](ADDING_FEATURES.md) را ببینید.
 
 ## سه لایه
 
-| مسیر | چیست | چه کسی تغییرش می‌دهد |
-|---|---|---|
-| `supabase/functions/` | **کد اصلی و قابل‌نگهداری**: ۱۳ Edge Function، هرکدام در چند ماژول کوچک، به‌اضافه‌ی کتابخانه‌ی مشترک `_shared/` | شما (Pull Request) |
-| `supabase/live/functions/` | **کپی دقیق کدی که الان روی Supabase اجرا می‌شود** (مینیفای‌شده، تک‌فایلی). فقط مرجع مقایسه است | فقط ورک‌فلوی Sync — دستی ویرایش نکنید |
-| `tests/` | تست‌ها: Parity (مقایسه‌ی رفتار با نسخه‌ی زنده)، تست واحد `_shared` و تست تابع‌های جدید | شما |
+| مسیر                       | چیست                                                                                                       | چه کسی تغییرش می‌دهد                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `supabase/functions/`      | **کد اصلی و قابل‌نگهداری**: ۱۳ Edge Function، هرکدام در چند ماژول کوچک، به‌اضافه‌ی کتابخانه‌ی مشترک `_shared/` | شما (Pull Request)                   |
+| `supabase/live/functions/` | **کپی دقیق کدی که الان روی Supabase اجرا می‌شود** (مینیفای‌شده، تک‌فایلی). فقط مرجع مقایسه است                 | فقط ورک‌فلوی Sync — دستی ویرایش نکنید |
+| `tests/`                   | تست‌ها: Parity (مقایسه‌ی رفتار با نسخه‌ی زنده)، تست واحد `_shared` و تست تابع‌های جدید                         | شما                                  |
 
-> Deploy همیشه از `supabase/functions/` انجام می‌شود. بعد از Deploy و اجرای Sync، `supabase/live/` دوباره با آن هم‌خوان می‌شود.
+> Deploy همیشه از `supabase/functions/` انجام می‌شود. بعد از Deploy و اجرای Sync، `supabase/live/` دوباره با آن هم‌خوان
+> می‌شود.
 
 ## مسیر یک آپدیت تلگرام
 
-وبهوک تلگرام روی `uhm-wordle` تنظیم است. هر تابع آپدیت‌هایی را که مال خودش است جواب می‌دهد و بقیه را **بدون تغییر** به تابع بعدی می‌فرستد (`forwardUpdate` از `_shared/http.ts` با همان هدر `x-telegram-bot-api-secret-token`):
+وبهوک تلگرام روی `uhm-wordle` تنظیم است. هر تابع آپدیت‌هایی را که مال خودش است جواب می‌دهد و بقیه را **بدون تغییر** به
+تابع بعدی می‌فرستد (`forwardUpdate` از `_shared/http.ts` با همان هدر `x-telegram-bot-api-secret-token`):
 
 ```text
 Telegram
@@ -33,18 +36,18 @@ Telegram
 
 ## کارهای زمان‌بندی‌شده (pg_cron)
 
-| تابع | چه می‌کند | فراخوانی |
-|---|---|---|
-| `uhm-group-cleanup` | حذف پیام‌های صف‌شده‌ی ربات/گروه، بستن بُردهای منقضی | هر دقیقه، هدر `x-uhm-job-secret` |
-| `uhm-idle-cleanup` | حذف پیام‌های کاربران داوطلب بعد از بی‌فعالیتی | هر ۱۰ ثانیه (اگر `uhm_idle_due`) |
-| `uhm-notification-worker` | یادآوری‌ها و اعلان‌های نوبت‌دهی | هر دقیقه |
-| `uhm-rank-tags` | همگام‌سازی برچسب رتبه‌ی اعضا | هر دقیقه |
-| `uhm-wordle` (`jobs.ts`) | پایان دورهای وردل، مراحل نردبان، به‌روزرسانی راهنما | هر ۵ ثانیه، `x-uhm-job-secret` |
-| `uhm-wordchain-service` (`scheduler.ts`) | مراحل مسابقه، اعلام نتیجه‌ها، پایان دوئل‌ها | هر ۵ ثانیه (اگر سررسید دارد) + هر دقیقه |
-| `uhm-telegram-booking` (`jobs.ts`) | انقضای درخواست‌ها و یادآوری | `?job=1` + `x-uhm-job-secret` |
-| `uhm-panel` (`side.ts`) | هشدار جواب‌های مشکوک به ادمین‌ها، یادآوری اعلام برنده‌های هفته | هر ۳۰ ثانیه (اگر `uhm_panel_has_work`) |
-| `uhm-ai-assistant` (`job.ts`) | تگ کردن صف انتظار، یادگیری دانشنامه، بردار کارت‌ها | هر دقیقه (اگر `uhm_ai_has_work`) |
-| `uhm-ai-assistant` (`auto.ts`) | جواب خودکار در گروه دانشنامه (`{"auto":true}`) | هر ۱۰ ثانیه (اگر `uhm_ai_auto_due`) |
+| تابع                                     | چه می‌کند                                                   | فراخوانی                                |
+| ---------------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
+| `uhm-group-cleanup`                      | حذف پیام‌های صف‌شده‌ی ربات/گروه، بستن بُردهای منقضی            | هر دقیقه، هدر `x-uhm-job-secret`        |
+| `uhm-idle-cleanup`                       | حذف پیام‌های کاربران داوطلب بعد از بی‌فعالیتی                | هر ۱۰ ثانیه (اگر `uhm_idle_due`)        |
+| `uhm-notification-worker`                | یادآوری‌ها و اعلان‌های نوبت‌دهی                                | هر دقیقه                                |
+| `uhm-rank-tags`                          | همگام‌سازی برچسب رتبه‌ی اعضا                                 | هر دقیقه                                |
+| `uhm-wordle` (`jobs.ts`)                 | پایان دورهای وردل، مراحل نردبان، به‌روزرسانی راهنما         | هر ۵ ثانیه، `x-uhm-job-secret`          |
+| `uhm-wordchain-service` (`scheduler.ts`) | مراحل مسابقه، اعلام نتیجه‌ها، پایان دوئل‌ها                   | هر ۵ ثانیه (اگر سررسید دارد) + هر دقیقه |
+| `uhm-telegram-booking` (`jobs.ts`)       | انقضای درخواست‌ها و یادآوری                                 | `?job=1` + `x-uhm-job-secret`           |
+| `uhm-panel` (`side.ts`)                  | هشدار جواب‌های مشکوک به ادمین‌ها، یادآوری اعلام برنده‌های هفته | هر ۳۰ ثانیه (اگر `uhm_panel_has_work`)  |
+| `uhm-ai-assistant` (`job.ts`)            | تگ کردن صف انتظار، یادگیری دانشنامه، بردار کارت‌ها          | هر دقیقه (اگر `uhm_ai_has_work`)        |
+| `uhm-ai-assistant` (`auto.ts`)           | جواب خودکار در گروه دانشنامه (`{"auto":true}`)             | هر ۱۰ ثانیه (اگر `uhm_ai_auto_due`)     |
 
 متن دقیق همه‌ی کرون‌جاب‌ها در `supabase/snapshots/cron_jobs.sql` است.
 
@@ -52,38 +55,40 @@ Telegram
 
 هر تابع از یک الگوی ثابت پیروی می‌کند؛ اگر یکی را بشناسید، بقیه را هم می‌شناسید:
 
-| فایل | نقش |
-|---|---|
-| `index.ts` | فقط ورودی HTTP: `guard()` (فقط POST → 405، تنظیمات ناقص → 503، Secret اشتباه → 401)، فراخوانی روتر، و پاسخ خطا |
-| `router.ts` | تصمیم می‌گیرد آپدیت مال کدام هندلر است یا باید به `NEXT` برود |
-| `clients.ts` | ساخت `db`/`rpc` (Supabase) و `tg` (تلگرام) با پیام‌های خطای مخصوص همان تابع |
-| `config.ts` | ثابت‌ها و تنظیمات |
-| `render.ts` | ساخت متن پیام‌ها و کیبوردها — بدون فراخوانی شبکه |
-| `parse.ts` / `util.ts` | تجزیه‌ی ورودی و کمکی‌های کوچک — توابع خالص |
-| `callbacks.ts` | دکمه‌های شیشه‌ای با پیشوند مخصوص همان تابع (`wd:`، `dz:`، `ad:`، `as:`، `fun:`، `duel:`…) |
-| `jobs.ts` / `scheduler.ts` / `worker.ts` | منطق اجراشونده با کرون |
-| زیرپوشه‌ها | قابلیت‌های بزرگ (`uhm-group-fun/duel/`، `uhm-group-fun/fun/`، `uhm-wordchain-service/race/`) |
+| فایل                                     | نقش                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `index.ts`                               | فقط ورودی HTTP: `guard()` (فقط POST → 405، تنظیمات ناقص → 503، Secret اشتباه → 401)، فراخوانی روتر، و پاسخ خطا |
+| `router.ts`                              | تصمیم می‌گیرد آپدیت مال کدام هندلر است یا باید به `NEXT` برود                                                   |
+| `clients.ts`                             | ساخت `db`/`rpc` (Supabase) و `tg` (تلگرام) با پیام‌های خطای مخصوص همان تابع                                     |
+| `config.ts`                              | ثابت‌ها و تنظیمات                                                                                               |
+| `render.ts`                              | ساخت متن پیام‌ها و کیبوردها — بدون فراخوانی شبکه                                                                |
+| `parse.ts` / `util.ts`                   | تجزیه‌ی ورودی و کمکی‌های کوچک — توابع خالص                                                                       |
+| `callbacks.ts`                           | دکمه‌های شیشه‌ای با پیشوند مخصوص همان تابع (`wd:`، `dz:`، `ad:`، `as:`، `fun:`، `duel:`…)                        |
+| `jobs.ts` / `scheduler.ts` / `worker.ts` | منطق اجراشونده با کرون                                                                                         |
+| زیرپوشه‌ها                                | قابلیت‌های بزرگ (`uhm-group-fun/duel/`، `uhm-group-fun/fun/`، `uhm-wordchain-service/race/`)                    |
 
-قاعده‌ی وابستگی: `index → router → (handlers) → render/parse → _shared`. فایل‌های `render`/`parse` هیچ‌وقت `clients` را import نمی‌کنند، پس بدون شبکه قابل تست‌اند.
+قاعده‌ی وابستگی: `index → router → (handlers) → render/parse → _shared`. فایل‌های `render`/`parse` هیچ‌وقت `clients` را
+import نمی‌کنند، پس بدون شبکه قابل تست‌اند.
 
 ## کتابخانه‌ی مشترک `supabase/functions/_shared/`
 
-Supabase CLI هنگام Deploy، فایل‌های import‌شده از `../_shared/` را داخل هر تابع bundle می‌کند. پوشه‌هایی که با `_` شروع می‌شوند خودشان Deploy نمی‌شوند.
+Supabase CLI هنگام Deploy، فایل‌های import‌شده از `../_shared/` را داخل هر تابع bundle می‌کند. پوشه‌هایی که با `_` شروع
+می‌شوند خودشان Deploy نمی‌شوند.
 
-| فایل | محتوا |
-|---|---|
-| `env.ts` | `SUPABASE_URL`، `SERVICE_ROLE_KEY`، `BOT_TOKEN`، `WEBHOOK_SECRET`، `JOB_SECRET`، `ADMIN_IDS`، `BOT_ID` |
-| `http.ts` | `guard()`، پاسخ‌های استاندارد (`ok`، `errorResponse`، `jobError`…)، `forwardUpdate(slug, update)`، نام هدرها |
-| `supabase.ts` | `createRpc(prefix, fail)` و `createRest({ fail })` — دسترسی service-role به PostgREST |
-| `telegram.ts` | `postTelegram`، `callTelegram`، `createTelegram({ fail, after })`، `isNotModified`، `isAlreadyDeleted` |
-| `cleanup.ts` | `createCleanupQueue(db)` — صف حذف بعدی پیام‌های ربات در گروه |
-| `keyboard.ts` | `button(text, data)`، `keyboard(rows)`، `webAppButton` و `PANEL_URL` (مینی‌اپ مدیریت) |
-| `text.ts` | `faNum` (ارقام فارسی)، `enDigits`، `oneLine`، `playerName` |
-| `time.ts` | تاریخ و ساعت به وقت تهران با تقویم شمسی |
-| `chat.ts` | `isGroupChat`، `validUserId`، `validGroupId` |
-| `bot.ts` | `BOT_USERNAME` و `commandRegex([...])` برای `/cmd` و `/cmd@UHM009_BOT` |
-| `games.ts` | تعریف اتاق‌های بازی، `splitBar`، راهنمای نسخه‌ی ۱ (مشترک group-fun و wordchain) |
-| `gate.ts` | قواعد پنل مدیریت برای بازی‌ها: `gate()` (کش ۱۰ ثانیه)، `blocked()`، `blockText()`، `noticeBanned()`، `groupQuiet()` — اگر جدول‌های پنل نباشند، بی‌اثر است |
+| فایل          | محتوا                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env.ts`      | `SUPABASE_URL`، `SERVICE_ROLE_KEY`، `BOT_TOKEN`، `WEBHOOK_SECRET`، `JOB_SECRET`، `ADMIN_IDS`، `BOT_ID`                                                 |
+| `http.ts`     | `guard()`، پاسخ‌های استاندارد (`ok`، `errorResponse`، `jobError`…)، `forwardUpdate(slug, update)`، نام هدرها                                            |
+| `supabase.ts` | `createRpc(prefix, fail)` و `createRest({ fail })` — دسترسی service-role به PostgREST                                                                  |
+| `telegram.ts` | `postTelegram`، `callTelegram`، `createTelegram({ fail, after })`، `isNotModified`، `isAlreadyDeleted`                                                 |
+| `cleanup.ts`  | `createCleanupQueue(db)` — صف حذف بعدی پیام‌های ربات در گروه                                                                                            |
+| `keyboard.ts` | `button(text, data)`، `keyboard(rows)`، `webAppButton` و `PANEL_URL` (مینی‌اپ مدیریت)                                                                   |
+| `text.ts`     | `faNum` (ارقام فارسی)، `enDigits`، `oneLine`، `playerName`                                                                                             |
+| `time.ts`     | تاریخ و ساعت به وقت تهران با تقویم شمسی                                                                                                                |
+| `chat.ts`     | `isGroupChat`، `validUserId`، `validGroupId`                                                                                                           |
+| `bot.ts`      | `BOT_USERNAME` و `commandRegex([...])` برای `/cmd` و `/cmd@UHM009_BOT`                                                                                 |
+| `games.ts`    | تعریف اتاق‌های بازی، `splitBar`، راهنمای نسخه‌ی ۱ (مشترک group-fun و wordchain)                                                                          |
+| `gate.ts`     | قواعد پنل مدیریت برای بازی‌ها: `gate()` (کش ۱۰ ثانیه)، `blocked()`، `blockText()`، `noticeBanned()`، `groupQuiet()` — اگر جدول‌های پنل نباشند، بی‌اثر است |
 
 ## نقشه‌ی فایل‌ها
 
@@ -124,22 +129,24 @@ supabase/functions/
 
 ## تست‌ها
 
-| مسیر | چه چیزی را می‌سنجد |
-|---|---|
-| `tests/parity_test.ts` | برای هر تابع، سناریوهای `tests/scenarios/<slug>.ts` را هم روی `supabase/live/functions` و هم روی `supabase/functions` اجرا می‌کند و **تک‌تک درخواست‌های خروجی** (تلگرام، دیتابیس، توابع دیگر)، لاگ‌ها و پاسخ نهایی را مقایسه می‌کند. ۵۵۷ مرحله |
-| `tests/unit/` | تست واحد `_shared` |
-| `tests/functions/` | تست رفتاری تابع‌هایی که نسخه‌ی زنده ندارند (توسط `deno task new-function` ساخته می‌شود) |
-| `tests/support/world.ts` | «دنیای جعلی»: `fetch`، ساعت، `Math.random` و `setTimeout` را جایگزین می‌کند تا همه‌چیز آفلاین و قطعی باشد |
-| `tests/support/harness.ts` | `runFunction`، `telegramCalls`، `dbCalls`، `forwards`، `response`، `logs` |
-| `tests/support/updates.ts` | سازنده‌ی آپدیت‌های تلگرام: `groupMsg`، `privateMsg`، `callback`، `replyTo` و هدرهای `hook`/`job` |
-| `tests/parity-pending.json` | تابع‌هایی که عمداً رفتارشان عوض شده و هنوز Deploy نشده‌اند (Parity آن‌ها موقتاً رد می‌شود) |
+| مسیر                        | چه چیزی را می‌سنجد                                                                                                                                                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/parity_test.ts`      | برای هر تابع، سناریوهای `tests/scenarios/<slug>.ts` را هم روی `supabase/live/functions` و هم روی `supabase/functions` اجرا می‌کند و **تک‌تک درخواست‌های خروجی** (تلگرام، دیتابیس، توابع دیگر)، لاگ‌ها و پاسخ نهایی را مقایسه می‌کند. ۵۵۷ مرحله |
+| `tests/unit/`               | تست واحد `_shared`                                                                                                                                                                                                                       |
+| `tests/functions/`          | تست رفتاری تابع‌هایی که نسخه‌ی زنده ندارند (توسط `deno task new-function` ساخته می‌شود)                                                                                                                                                     |
+| `tests/support/world.ts`    | «دنیای جعلی»: `fetch`، ساعت، `Math.random` و `setTimeout` را جایگزین می‌کند تا همه‌چیز آفلاین و قطعی باشد                                                                                                                                   |
+| `tests/support/harness.ts`  | `runFunction`، `telegramCalls`، `dbCalls`، `forwards`، `response`، `logs`                                                                                                                                                                |
+| `tests/support/updates.ts`  | سازنده‌ی آپدیت‌های تلگرام: `groupMsg`، `privateMsg`، `callback`، `replyTo` و هدرهای `hook`/`job`                                                                                                                                           |
+| `tests/parity-pending.json` | تابع‌هایی که عمداً رفتارشان عوض شده و هنوز Deploy نشده‌اند (Parity آن‌ها موقتاً رد می‌شود)                                                                                                                                                     |
 
 ## رفتارهای عجیبی که عمداً حفظ شده‌اند
 
-بازنویسی **هیچ** رفتاری را عوض نکرده (Parity این را تضمین می‌کند). چند مورد که شاید باگ به نظر برسند ولی همان رفتار نسخه‌ی زنده‌اند و اگر خواستید باید آگاهانه و جداگانه اصلاح شوند:
+بازنویسی **هیچ** رفتاری را عوض نکرده (Parity این را تضمین می‌کند). چند مورد که شاید باگ به نظر برسند ولی همان رفتار نسخه‌ی
+زنده‌اند و اگر خواستید باید آگاهانه و جداگانه اصلاح شوند:
 
 - `PERSONAL_ID = 7999822666` در `uhm-admin-dashboard/access.ts` ثابت نوشته شده است.
-- `uhm-telegram-booking` در خطای وبهوک پاسخ HTTP 200 با متن `Error` می‌دهد و به کاربر «⚠️ …» می‌فرستد؛ خطای job را با 500 برمی‌گرداند.
+- `uhm-telegram-booking` در خطای وبهوک پاسخ HTTP 200 با متن `Error` می‌دهد و به کاربر «⚠️ …» می‌فرستد؛ خطای job را با 500
+  برمی‌گرداند.
 - Regexهای `/admin` در booking و `/stats` در analytics پسوند `@UHM009_BOT` را نمی‌پذیرند.
 - تاس دوئل در group-fun اگر پاسخ `sendDice` مقدار نداشته باشد، عدد را با `Math.random` می‌سازد.
 - کارت پایانی بازی کلمه در wordchain همیشه «حروف اشتباه: —» نشان می‌دهد.

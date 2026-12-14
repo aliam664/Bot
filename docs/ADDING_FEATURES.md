@@ -11,24 +11,24 @@ curl -fsSL https://deno.land/install.sh | sh     # Deno 2
 deno task ci                                      # باید سبز باشد
 ```
 
-| دستور | کار |
-|---|---|
-| `deno task test` | همه‌ی تست‌ها (Parity + واحد + تابع‌ها) |
-| `deno task parity` | فقط مقایسه با نسخه‌ی زنده (`PARITY_ONLY=uhm-wordle deno task parity` برای یک تابع) |
-| `deno task check` | بررسی نوع‌ها (TypeScript) |
-| `deno task fmt` / `deno task lint` | مرتب‌سازی و بررسی کد |
-| `deno task ci` | همه‌ی موارد بالا — همان چیزی که GitHub Actions اجرا می‌کند |
-| `deno task new-function <name>` | ساخت تابع جدید با ساختار استاندارد |
+| دستور                              | کار                                                                               |
+| ---------------------------------- | --------------------------------------------------------------------------------- |
+| `deno task test`                   | همه‌ی تست‌ها (Parity + واحد + تابع‌ها)                                               |
+| `deno task parity`                 | فقط مقایسه با نسخه‌ی زنده (`PARITY_ONLY=uhm-wordle deno task parity` برای یک تابع) |
+| `deno task check`                  | بررسی نوع‌ها (TypeScript)                                                          |
+| `deno task fmt` / `deno task lint` | مرتب‌سازی و بررسی کد                                                               |
+| `deno task ci`                     | همه‌ی موارد بالا — همان چیزی که GitHub Actions اجرا می‌کند                           |
+| `deno task new-function <name>`    | ساخت تابع جدید با ساختار استاندارد                                                |
 
 ## قابلیتم کجا برود؟
 
-| می‌خواهم… | جای درست |
-|---|---|
-| یک دستور یا بازی گروهی کوچک | `uhm-group-fun` (دستورالعمل ۱) |
+| می‌خواهم…                                           | جای درست                                                                                      |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| یک دستور یا بازی گروهی کوچک                        | `uhm-group-fun` (دستورالعمل ۱)                                                                |
 | چیزی مربوط به وردل / دوز / زنجیره‌ی کلمات / نوبت‌دهی | همان تابع (`uhm-wordle`، `uhm-dooz-gateway`، `uhm-wordchain-service`، `uhm-telegram-booking`) |
-| گزارش یا ابزار مدیریتی | `uhm-admin-dashboard` یا `uhm-analytics-gateway` |
-| یک بخش بزرگ و مستقل | تابع جدید (دستورالعمل ۳) |
-| کاری که هر چند دقیقه خودکار اجرا شود | تابع کرون جدید (دستورالعمل ۴) |
+| گزارش یا ابزار مدیریتی                             | `uhm-admin-dashboard` یا `uhm-analytics-gateway`                                              |
+| یک بخش بزرگ و مستقل                                | تابع جدید (دستورالعمل ۳)                                                                      |
+| کاری که هر چند دقیقه خودکار اجرا شود               | تابع کرون جدید (دستورالعمل ۴)                                                                 |
 
 ---
 
@@ -64,7 +64,9 @@ import { coinFlip } from "./fun/coin.ts";
       } else if (action === "pin") {
 ```
 
-**د) منوی دستورات تلگرام (اختیاری)** — اگر می‌خواهید `/coin` در منوی گروه دیده شود، آن را به `GROUP_COMMANDS` در **هر دو** فایل `uhm-group-fun/config.ts` و `uhm-wordle/guide.ts` اضافه کنید و `CMD_VERSION` را در `uhm-wordle/config.ts` یکی بالا ببرید (مثلاً `wd3`) تا گروه‌ها منوی تازه را بگیرند.
+**د) منوی دستورات تلگرام (اختیاری)** — اگر می‌خواهید `/coin` در منوی گروه دیده شود، آن را به `GROUP_COMMANDS` در **هر
+دو** فایل `uhm-group-fun/config.ts` و `uhm-wordle/guide.ts` اضافه کنید و `CMD_VERSION` را در `uhm-wordle/config.ts` یکی
+بالا ببرید (مثلاً `wd3`) تا گروه‌ها منوی تازه را بگیرند.
 
 **هـ) تست** — `tests/functions/uhm-group-fun_test.ts`:
 
@@ -88,16 +90,20 @@ Deno.test("uhm-group-fun: /coin flips a coin", async () => {
 
 `deno task ci` → سبز. Parity هم سبز می‌ماند، چون هیچ سناریوی قبلی `/coin` نمی‌فرستد.
 
-> **پاسخ‌های جعلی:** در سناریو می‌توانید جواب دیتابیس و تلگرام را تعیین کنید:
-> `db: { "rpc:uhm_fun_start": { ok: true } }`، `tg: { sendMessage: { __status: 403, __body: { ok: false, description: "blocked" } } }`،
+> **پاسخ‌های جعلی:** در سناریو می‌توانید جواب دیتابیس و تلگرام را تعیین کنید: `db: { "rpc:uhm_fun_start": { ok: true } }`،
+> `tg: { sendMessage: { __status: 403, __body: { ok: false, description: "blocked" } } }`،
 > `fn: { "uhm-dooz-gateway": "ok" }`، `now: "2026-12-05T10:00:00Z"`، `seed: 7` (برای `Math.random`).
 
 ## ۲) دکمه‌ی شیشه‌ای جدید
 
-1. یک **پیشوند یکتا** انتخاب کنید. پیشوندهای فعلی: `wd:` `duel:` `fun:` `ad:` (شامل `ad:race:` و `ad:mine:`) `dz:` `as:` و دکمه‌های نوبت‌دهی (`a:` `approve:` `reject:` `acancel:` `acancel_yes:` `cancel:` `slot:` `page:` و مقدارهای ساده‌ی `book` `home` `join` `mine` `submit`). `callback_data` حداکثر ۶۴ بایت است.
+1. یک **پیشوند یکتا** انتخاب کنید. پیشوندهای فعلی: `wd:` `duel:` `fun:` `ad:` (شامل `ad:race:` و `ad:mine:`) `dz:` `as:`
+   و دکمه‌های نوبت‌دهی (`a:` `approve:` `reject:` `acancel:` `acancel_yes:` `cancel:` `slot:` `page:` و مقدارهای ساده‌ی
+   `book` `home` `join` `mine` `submit`). `callback_data` حداکثر ۶۴ بایت است.
 2. دکمه را با `button(text, "myp:action:id")` و `keyboard([[...]])` از `_shared/keyboard.ts` بسازید.
-3. در `router.ts` همان تابع: `if (q?.data?.startsWith("myp:")) return myCallback(q);` — **قبل از** خطی که آپدیت را به `NEXT` می‌فرستد.
-4. در هندلر، همیشه `answerCallbackQuery` را صدا بزنید (`answer(q, "…")` در `clients.ts`) تا دکمه در تلگرام «در حال بارگذاری» نماند.
+3. در `router.ts` همان تابع: `if (q?.data?.startsWith("myp:")) return myCallback(q);` — **قبل از** خطی که آپدیت را به
+   `NEXT` می‌فرستد.
+4. در هندلر، همیشه `answerCallbackQuery` را صدا بزنید (`answer(q, "…")` در `clients.ts`) تا دکمه در تلگرام «در حال
+   بارگذاری» نماند.
 5. تست با `callback("myp:action:1")` از `tests/support/updates.ts`.
 
 ## ۳) تابع (سرویس) جدید در زنجیره‌ی وبهوک
@@ -120,14 +126,17 @@ tests/functions/uhm-quiz_test.ts   ۴ تست آماده (۴۰۵/۴۰۱، دست�
 supabase/config.toml               + [functions.uhm-quiz] verify_jwt = false
 ```
 
-**وصل کردن به زنجیره:** در تابعی که باید آپدیت‌ها را به تابع جدید بدهد، ثابت `NEXT` را عوض کنید. مثلاً برای قرار دادن `uhm-quiz` بین دوز و آمار:
+**وصل کردن به زنجیره:** در تابعی که باید آپدیت‌ها را به تابع جدید بدهد، ثابت `NEXT` را عوض کنید. مثلاً برای قرار دادن
+`uhm-quiz` بین دوز و آمار:
 
 ```ts
 // supabase/functions/uhm-dooz-gateway/router.ts
 const NEXT = "uhm-quiz"; // قبلاً "uhm-analytics-gateway"
 ```
 
-این کار رفتار `uhm-dooz-gateway` را عوض می‌کند و Parity آن قرمز می‌شود؛ پس `"uhm-dooz-gateway"` را به `tests/parity-pending.json` اضافه کنید (بخش «بعد از Deploy» را ببینید). ترتیب Deploy مهم است: **اول تابع جدید، بعد تابعی که NEXT آن عوض شده.**
+این کار رفتار `uhm-dooz-gateway` را عوض می‌کند و Parity آن قرمز می‌شود؛ پس `"uhm-dooz-gateway"` را به
+`tests/parity-pending.json` اضافه کنید (بخش «بعد از Deploy» را ببینید). ترتیب Deploy مهم است: **اول تابع جدید، بعد تابعی
+که NEXT آن عوض شده.**
 
 > هر حلقه‌ی زنجیره کمی تأخیر اضافه می‌کند. قابلیت کوچک را ترجیحاً داخل یک تابع موجود بگذارید.
 
@@ -137,7 +146,8 @@ const NEXT = "uhm-quiz"; // قبلاً "uhm-analytics-gateway"
 deno task new-function daily-report --kind job
 ```
 
-`index.ts` (guard با `x-uhm-job-secret`) و `worker.ts` (الگوی take → انجام → finish با `uhm_daily_report_take` / `uhm_daily_report_finish`) و تست ساخته می‌شود. سپس یک Migration بنویسید که توابع SQL و زمان‌بندی را بسازد:
+`index.ts` (guard با `x-uhm-job-secret`) و `worker.ts` (الگوی take → انجام → finish با `uhm_daily_report_take` /
+`uhm_daily_report_finish`) و تست ساخته می‌شود. سپس یک Migration بنویسید که توابع SQL و زمان‌بندی را بسازد:
 
 ```sql
 select cron.schedule('uhm-daily-report', '*/5 * * * *', $cron$
@@ -149,7 +159,8 @@ select cron.schedule('uhm-daily-report', '*/5 * * * *', $cron$
 $cron$);
 ```
 
-هر اجرا را کوتاه و تکرارپذیر (idempotent) نگه دارید؛ برای جلوگیری از اجرای هم‌زمان از lease در SQL استفاده کنید (مثل `uhm_cleanup_take`).
+هر اجرا را کوتاه و تکرارپذیر (idempotent) نگه دارید؛ برای جلوگیری از اجرای هم‌زمان از lease در SQL استفاده کنید (مثل
+`uhm_cleanup_take`).
 
 ## ۵) تغییر دیتابیس
 
@@ -161,9 +172,14 @@ supabase migration new uhm_quiz_tables       # فایل جدید در supabase/m
 - نام جدول‌ها و توابع با `uhm_` شروع شود (اسکریپت Sync فقط `uhm_*` را می‌بیند).
 - منطق حساس (شمارنده، قفل، امتیاز) را در تابع SQL بنویسید و از Edge Function با `rpc("…")` صدا بزنید.
 - داده‌ی مرجع (دیکشنری، سؤال‌ها) را می‌توانید در `supabase/seed/` بگذارید — **هرگز داده‌ی کاربران را**.
-- **دسترسی‌ها:** Supabase به هر تابع تازه در `public` خودکار اجازه‌ی اجرا برای `anon` و `authenticated` می‌دهد. اگر تابعی را می‌سازید یا با `DROP` + `CREATE` از نو می‌سازید، صریحاً بنویسید `REVOKE ALL ON FUNCTION … FROM PUBLIC, anon, authenticated;` و `GRANT … TO service_role;` (نمونه: `20261205115000_uhm_quiz_topics_grants.sql`). `CREATE OR REPLACE` دسترسی‌های قبلی را نگه می‌دارد.
-- قبل از اعمال روی دیتابیس زنده، Migration را روی Postgres واقعی تست کنید (نمونه: `tests/db/quiz_topics_db_test.ts` با PGlite؛ `deno task test-db`).
-- Deploy: ورک‌فلوی Deploy با `target = migrations`، یا اعمال دستی با تأیید صاحب پروژه (متن فایل عیناً در `supabase_migrations.schema_migrations` ثبت شود تا تاریخچه با مخزن یکی بماند).
+- **دسترسی‌ها:** Supabase به هر تابع تازه در `public` خودکار اجازه‌ی اجرا برای `anon` و `authenticated` می‌دهد. اگر تابعی
+  را می‌سازید یا با `DROP` + `CREATE` از نو می‌سازید، صریحاً بنویسید
+  `REVOKE ALL ON FUNCTION … FROM PUBLIC, anon, authenticated;` و `GRANT … TO service_role;` (نمونه:
+  `20261205115000_uhm_quiz_topics_grants.sql`). `CREATE OR REPLACE` دسترسی‌های قبلی را نگه می‌دارد.
+- قبل از اعمال روی دیتابیس زنده، Migration را روی Postgres واقعی تست کنید (نمونه: `tests/db/quiz_topics_db_test.ts` با
+  PGlite؛ `deno task test-db`).
+- Deploy: ورک‌فلوی Deploy با `target = migrations`، یا اعمال دستی با تأیید صاحب پروژه (متن فایل عیناً در
+  `supabase_migrations.schema_migrations` ثبت شود تا تاریخچه با مخزن یکی بماند).
 
 ## ۶) Secret یا تنظیم جدید
 
@@ -174,7 +190,8 @@ supabase migration new uhm_quiz_tables       # فایل جدید در supabase/m
 
 ## ۷) کد مشترک
 
-اگر کدی در دو تابع لازم شد، آن را به `supabase/functions/_shared/` ببرید و تست واحدش را در `tests/unit/shared_test.ts` بنویسید. فایل‌های `_shared` نباید به هیچ تابع خاصی وابسته باشند.
+اگر کدی در دو تابع لازم شد، آن را به `supabase/functions/_shared/` ببرید و تست واحدش را در `tests/unit/shared_test.ts`
+بنویسید. فایل‌های `_shared` نباید به هیچ تابع خاصی وابسته باشند.
 
 ---
 
@@ -182,23 +199,26 @@ supabase migration new uhm_quiz_tables       # فایل جدید در supabase/m
 
 - [ ] `deno task ci` سبز است (همین را GitHub Actions هم اجرا می‌کند).
 - [ ] قابلیت تازه تست دارد (`tests/functions/<slug>_test.ts`).
-- [ ] اگر **عمداً** رفتار یک تابع موجود عوض شده، نامش در `tests/parity-pending.json` است (بعد از Deploy خودکار پاک می‌شود).
+- [ ] اگر **عمداً** رفتار یک تابع موجود عوض شده، نامش در `tests/parity-pending.json` است (بعد از Deploy خودکار پاک
+      می‌شود).
 - [ ] هیچ توکن، Secret یا داده‌ی کاربری در کد/Seed نیست.
 - [ ] تابع جدید در `supabase/config.toml` ثبت شده (`new-function` خودکار انجام می‌دهد).
 
 ## 🚀 بعد از Merge: Deploy و Sync
 
-Deploy خودکار است ([`docs/SYNC.md`](SYNC.md)): ادغام در `main` ← تست‌ها ← محافظ ← Deploy تابع‌های تغییرکرده ← ثبت کد Deploy‌شده در `supabase/live/functions/`. اگر تابعی در `tests/parity-pending.json` بود، بعد از Deploy خودکار از آن فهرست حذف می‌شود.
+Deploy خودکار است ([`docs/SYNC.md`](SYNC.md)): ادغام در `main` ← تست‌ها ← محافظ ← Deploy تابع‌های تغییرکرده ← ثبت کد
+Deploy‌شده در `supabase/live/functions/`. اگر تابعی در `tests/parity-pending.json` بود، بعد از Deploy خودکار از آن فهرست
+حذف می‌شود.
 
 اگر سناریوی Parity برای قابلیت تازه می‌خواهید، آن را به `tests/scenarios/<slug>.ts` اضافه کنید.
 
 ## ❓ عیب‌یابی
 
-| مشکل | علت محتمل |
-|---|---|
-| Parity یک تابع قرمز شد و تغییری عمدی نداده‌اید | بازنویسی رفتار را عوض کرده — پیام خطا دقیقاً نشان می‌دهد کدام درخواست فرق دارد (`expected` = نسخه‌ی زنده) |
-| `unexpected fetch https://…` در تست | کد به آدرسی غیر از تلگرام/Supabase درخواست داده؛ در دنیای تست مجاز نیست |
-| دستور جدید جواب نمی‌دهد ولی تست سبز است | آیا Deploy شده؟ آیا تابع قبلی زنجیره آپدیت را زودتر مصرف می‌کند (مثلاً Regex مشابه در `uhm-wordle` یا `uhm-group-fun`)؟ |
-| تلگرام «query is too old» | `answerCallbackQuery` دیر یا اصلاً صدا زده نشده |
+| مشکل                                          | علت محتمل                                                                                                            |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Parity یک تابع قرمز شد و تغییری عمدی نداده‌اید | بازنویسی رفتار را عوض کرده — پیام خطا دقیقاً نشان می‌دهد کدام درخواست فرق دارد (`expected` = نسخه‌ی زنده)               |
+| `unexpected fetch https://…` در تست           | کد به آدرسی غیر از تلگرام/Supabase درخواست داده؛ در دنیای تست مجاز نیست                                              |
+| دستور جدید جواب نمی‌دهد ولی تست سبز است        | آیا Deploy شده؟ آیا تابع قبلی زنجیره آپدیت را زودتر مصرف می‌کند (مثلاً Regex مشابه در `uhm-wordle` یا `uhm-group-fun`)؟ |
+| تلگرام «query is too old»                     | `answerCallbackQuery` دیر یا اصلاً صدا زده نشده                                                                        |
 
 </div>
