@@ -1,0 +1,223 @@
+// Admin panel «💬 گپ، رفتار و عکس» ("ai:ch…" buttons, the "ch_photo" private-chat session):
+// chat on/off and its hidden daily caps, how long chat replies stay, behaviour rules
+// (off / warn only / on), the photo contest on/off, today's numbers, the latest offences,
+// the latest scored photos (🗑 remove), and «🗑 حذف عکس با لینک» (paste a t.me/c/… link).
+// The «🔓 رفع سکوت» button the admins get in private ("ai:um:<chat>:<user>") is handled here too.
+import { answerCallback, rpc, tg } from "./clients.ts";
+import { messageLink } from "./auto_signal.ts";
+import { textOf } from "./kb.ts";
+import { resetModCaches, unmuteMember } from "./moderation.ts";
+import { esc, faNum, tehranTime } from "./text.ts";
+
+const HTML = { parse_mode: "HTML", link_preview_options: { is_disabled: true } } as const;
+type Button = { text: string; callback_data: string };
+const b = (text: string, callback_data: string): Button => ({ text, callback_data });
+const kb = (rows: Button[][]) => ({ inline_keyboard: rows });
+const cancelKb = kb([[b("✖️ انصراف", "ai:ch:x")]]);
+const cut = (s: unknown, n: number) => {
+  const t = String(s ?? "");
+  return t.length > n ? t.slice(0, n).trimEnd() + " …" : t;
+};
+
+export const MOD_LABEL: Record<string, string> = {
+  off: "⏸ خاموش",
+  warn: "⚠️ فقط تذکر",
+  on: "✅ روشن (تذکر + سکوت ۳۰ ثانیه)",
+};
+const MOD_ORDER = ["off", "warn", "on"];
+const LEVEL_LABEL: Record<string, string> = { mild: "🟡 سبک", medium: "🟠 متوسط", severe: "🔴 شدید" };
+const ACTION_LABEL: Record<string, string> = {
+  warn: "تذکر",
+  mute: "سکوت",
+  ignore: "نادیده (ربات دسترسی نداشت)",
+  admin: "ادمین بود",
+  failed: "سکوت نشد",
+  none: "—",
+};
+/** Route names of chat replies (uhm_ai_usage "chat_<route>"). */
+const ROUTE_LABEL: Record<string, string> = {
+  chat: "گپ",
+  bot: "راهنمای ربات",
+  ac: "اسِتو کورسا",
+  bored: "پیشنهاد بازی",
+};
+
+const STEPS: Record<string, { field: string; param: string; step: number; min: number; max: number }> = {
+  u: { field: "user_daily", param: "p_user_daily", step: 50, min: 0, max: 5000 },
+  g: { field: "group_daily", param: "p_group_daily", step: 500, min: 0, max: 50000 },
+  k: { field: "keep", param: "p_keep", step: 5, min: 1, max: 1440 },
+};
+
+export function chatView(v: any, note = "") {
+  const s = v?.settings || {};
+  const t = v?.today || {};
+  const n = (k: string) => Number(t[k] || 0);
+  const routes = Object.keys(ROUTE_LABEL).filter((k) => n(`chat_${k}`) > 0)
+    .map((k) => `${ROUTE_LABEL[k]} ${faNum(n(`chat_${k}`))}`);
+  const replies = Object.keys(ROUTE_LABEL).reduce((s2, k) => s2 + n(`chat_${k}`), 0);
+  const mods = ["warn", "mute", "ignore", "admin", "failed"].filter((k) => n(`mod_${k}`) > 0)
+    .map((k) => `${ACTION_LABEL[k]} ${faNum(n(`mod_${k}`))}`);
+  const offenses: any[] = v?.offenses || [];
+  const photos: any[] = v?.photos || [];
+  const text = `💬 <b>گپ، رفتار و عکس</b>
+━━━━━━━━━━━━━━
+${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها هم کار نمی‌کنن.\n\n" : ""}💬 <b>گپ با ربات:</b> ${
+    s.chat === "on" ? "✅ روشن" : "⏸ خاموش"
+  }
+با تگ @UHM009_BOT یا ریپلای روی هر پیام دستیار، بدون فاصله و بدون سهمیه‌ی سوال جواب می‌ده.
+🚦 سقف پنهان روزانه: هر نفر ${faNum(s.user_daily)} · کل گروه ${faNum(s.group_daily)}
+🧹 پاک شدن جواب‌های گپ بعد از ${faNum(s.keep)} دقیقه
+
+🛡 <b>رفتار با ربات:</b> ${MOD_LABEL[s.mod] || s.mod}
+فقط وقتی کسی ربات رو صدا زده و حرفش به خود ربات توهینه (سیاست، فحش، محتوای جنسی، نفرت، تهدید، اسپم، اصرار به تقلب). فحش به بازی و ویندوز و شوخی عادی جرم نیست. بار اول تخلف سبک: تذکر؛ بعدش: ۳۰ ثانیه سکوت واقعی. ادمین‌ها هیچ‌وقت ساکت نمی‌شن.
+
+📸 <b>نمره‌ی عکس (از ۱۰۰):</b> ${s.photo ? "✅ روشن" : "⏸ خاموش"}
+عکس + تگ + «نمره بده»؛ هر نفر روزی یک عکس. جدول: /photos — جمعه شب سه نفر اول هفته +۱۰/+۶/+۳ امتیاز لیگ.
+
+📊 <b>امروز:</b> ${faNum(replies)} جواب گپ${routes.length ? ` (${routes.join(" · ")})` : ""} به ${
+    faNum(v?.people || 0)
+  } نفر · ${faNum(n("photo_scored"))} عکس نمره گرفت${mods.length ? `\n🛡 ${mods.join(" · ")}` : ""}${
+    offenses.length
+      ? `\n\n<b>آخرین تخلف‌ها:</b>\n${
+        offenses.map((o) =>
+          `${LEVEL_LABEL[o.level] || o.level} ${tehranTime(o.at)} — ${esc(cut(o.name, 20))}: ${
+            esc(cut(o.reason, 40))
+          } (${ACTION_LABEL[o.action] || o.action})`
+        ).join("\n")
+      }`
+      : ""
+  }${
+    photos.length
+      ? `\n\n<b>آخرین عکس‌ها:</b>\n${
+        photos.map((p, i) => {
+          const link = messageLink(Number(p.chat_id), Number(p.message_id));
+          const name = esc(cut(p.name, 20));
+          return `${faNum(i + 1)}. ${link ? `<a href="${link}">${name}</a>` : name} — ${
+            faNum(Number(p.total).toFixed(1)).replace(".", "٫")
+          }`;
+        }).join("\n")
+      }`
+      : ""
+  }${note ? `\n\n${note}` : ""}`;
+  const removeRow = photos.slice(0, 8).map((p, i) => b(`🗑 ${faNum(i + 1)}`, `ai:ch:rm:${p.id}`));
+  return {
+    text,
+    ...HTML,
+    reply_markup: kb([
+      [b(`💬 گپ: ${s.chat === "on" ? "✅" : "⏸"}`, "ai:ch:c"), b(`📸 نمره‌ی عکس: ${s.photo ? "✅" : "⏸"}`, "ai:ch:f")],
+      [b(`🛡 رفتار: ${MOD_LABEL[s.mod]?.split(" (")[0] || s.mod}`, "ai:ch:m")],
+      [b("➖", "ai:ch:u:-"), b(`هر نفر ${faNum(s.user_daily)}`, "ai:noop"), b("➕", "ai:ch:u:+")],
+      [b("➖", "ai:ch:g:-"), b(`گروه ${faNum(s.group_daily)}`, "ai:noop"), b("➕", "ai:ch:g:+")],
+      [b("➖", "ai:ch:k:-"), b(`پاک شدن ${faNum(s.keep)} د`, "ai:noop"), b("➕", "ai:ch:k:+")],
+      ...(removeRow.length ? [removeRow.slice(0, 4), removeRow.slice(4)].filter((r) => r.length) : []),
+      [b("🗑 حذف عکس با لینک", "ai:ch:rl")],
+      [b("🔄 بروزرسانی", "ai:ch"), b("« پنل", "ai:p")],
+    ]),
+  };
+}
+
+/** "https://t.me/c/5905317184/10433" → {chat: -1005905317184, message: 10433}. */
+export function parseMessageLink(text: string): { chat: number; message: number } | null {
+  const m = String(text || "").match(/t\.me\/c\/(\d{5,})\/(?:\d+\/)?(\d+)/i);
+  if (!m) return null;
+  return { chat: Number(`-100${m[1]}`), message: Number(m[2]) };
+}
+
+const removedNote = (r: any) =>
+  r?.ok
+    ? `🗑 عکس ${esc(String(r.name || ""))} (${faNum(Number(r.total).toFixed(1)).replace(".", "٫")}) از جدول حذف شد.`
+    : "⚠️ این عکس تو جدول نبود (یا قبلاً حذف شده).";
+
+export async function chatCallback(q: any, parts: string[]) {
+  const msg = q.message;
+  const [action = "", arg = ""] = parts;
+  const edit = (payload: Record<string, unknown>) =>
+    tg("editMessageText", { chat_id: msg.chat.id, message_id: msg.message_id, ...payload });
+  const view = () => rpc("chat_view");
+
+  switch (action) {
+    case "":
+      await answerCallback(q);
+      return edit(chatView(await view()));
+    case "c": {
+      const cur = String((await view())?.settings?.chat || "off");
+      await rpc("chat_settings_update", { p_chat_mode: cur === "on" ? "off" : "on" });
+      await answerCallback(q, cur === "on" ? "گپ خاموش شد" : "گپ روشن شد");
+      return edit(chatView(await view()));
+    }
+    case "f": {
+      const cur = !!(await view())?.settings?.photo;
+      await rpc("chat_settings_update", { p_photo: !cur });
+      await answerCallback(q, cur ? "نمره‌ی عکس خاموش شد" : "نمره‌ی عکس روشن شد");
+      return edit(chatView(await view()));
+    }
+    case "m": {
+      const cur = String((await view())?.settings?.mod || "on");
+      const next = MOD_ORDER[(MOD_ORDER.indexOf(cur) + 1) % MOD_ORDER.length];
+      await rpc("chat_settings_update", { p_mod: next });
+      resetModCaches();
+      await answerCallback(q, MOD_LABEL[next]);
+      return edit(chatView(await view()));
+    }
+    case "u":
+    case "g":
+    case "k": {
+      const st = STEPS[action];
+      const cur = Number((await view())?.settings?.[st.field] || 0);
+      const next = Math.min(Math.max(cur + (arg === "-" ? -st.step : st.step), st.min), st.max);
+      await rpc("chat_settings_update", { [st.param]: next });
+      await answerCallback(q);
+      return edit(chatView(await view()));
+    }
+    case "rm": {
+      const r = await rpc("photo_remove", { p_id: Number(arg) }).catch(() => null);
+      await answerCallback(q, r?.ok ? "حذف شد" : "پیدا نشد");
+      return edit(chatView(await view(), removedNote(r)));
+    }
+    case "rl":
+      await rpc("session_put", { p_user: q.from.id, p_state: "ch_photo", p_data: {} });
+      await answerCallback(q);
+      return tg("sendMessage", {
+        chat_id: msg.chat.id,
+        text: "🔗 لینک پیام عکس رو بفرست (مثل https://t.me/c/5905317184/12345)؛ از جدول عکس‌ها حذف می‌شه.",
+        ...HTML,
+        reply_markup: cancelKb,
+      });
+    case "x":
+      await rpc("session_clear", { p_user: q.from.id }).catch(() => null);
+      await answerCallback(q, "لغو شد");
+      return edit(chatView(await view()));
+    default:
+      return answerCallback(q);
+  }
+}
+
+export async function chatSessionMessage(m: any, session: any): Promise<boolean> {
+  const chat = m.chat.id, user = m.from.id;
+  const reply = (payload: Record<string, unknown>) => tg("sendMessage", { chat_id: chat, ...HTML, ...payload });
+  if (session.state !== "ch_photo") return false;
+  const link = parseMessageLink(textOf(m));
+  if (!link) {
+    await reply({ text: "این لینک پیام گروه نیست؛ لینک t.me/c/… رو بفرست.", reply_markup: cancelKb });
+    return true;
+  }
+  await rpc("session_clear", { p_user: user }).catch(() => null);
+  const r = await rpc("photo_remove", { p_chat: link.chat, p_message: link.message }).catch(() => null);
+  await reply(chatView(await rpc("chat_view"), removedNote(r)));
+  return true;
+}
+
+/** «🔓 رفع سکوت» under the admins' notice: "ai:um:<chat>:<user>". */
+export async function unmuteCallback(q: any, parts: string[]) {
+  const chat = Number(parts[0]), user = Number(parts[1]);
+  if (!chat || !user) return answerCallback(q);
+  const ok = await unmuteMember(chat, user);
+  await answerCallback(q, ok ? "🔓 سکوتش برداشته شد" : "⚠️ نشد؛ شاید ربات دسترسی محدود کردن نداره", !ok);
+  if (ok && q.message?.message_id) {
+    await tg("editMessageReplyMarkup", {
+      chat_id: q.message.chat.id,
+      message_id: q.message.message_id,
+      reply_markup: { inline_keyboard: [[{ text: "✅ سکوت برداشته شد", callback_data: "ai:noop" }]] },
+    }).catch(() => null);
+  }
+}

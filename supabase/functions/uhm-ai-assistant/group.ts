@@ -5,7 +5,7 @@
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
-import { notifyAdmins, rpc, sendGroup, tgQuiet } from "./clients.ts";
+import { notifyAdmins, rpc, sendAssistant, tgQuiet } from "./clients.ts";
 import { ANSWER_KEEP_MIN, BOT_ID, isAdminUser, KNOWLEDGE_VERSION, MAX_QUESTION_CHARS } from "./config.ts";
 import { buildKbMessages, type Card, DONT_KNOW, isNoAnswer, type Photo, photoOf, takeRefs, topicOf } from "./kb.ts";
 import { findCards, type Found, wordSearch } from "./kb_find.ts";
@@ -81,7 +81,7 @@ const replyTo = (m: any, text: string, extra: Record<string, unknown> = {}) => (
   ...extra,
 });
 
-const say = (m: any, text: string, keepMin = 5) => sendGroup(replyTo(m, text), keepMin);
+const say = (m: any, text: string, keepMin = 5) => sendAssistant(replyTo(m, text), keepMin, "answer", m.from?.id);
 
 const feedback = (id: number) => ({
   inline_keyboard: [[
@@ -92,7 +92,12 @@ const feedback = (id: number) => ({
 
 /** An answer built from cards: text + 👍/👎 + the photos of the cards it used. */
 async function deliver(m: any, text: string, used: Card[], scope: string) {
-  await sendGroup(replyTo(m, text, used.length ? { reply_markup: feedback(used[0].id) } : {}), ANSWER_KEEP_MIN);
+  await sendAssistant(
+    replyTo(m, text, used.length ? { reply_markup: feedback(used[0].id) } : {}),
+    ANSWER_KEEP_MIN,
+    "answer",
+    m.from?.id,
+  );
   const withPhotos = used.find((c) => c.photos?.length);
   if (withPhotos) {
     await sendPhotos(withPhotos.id, withPhotos.photos!, {

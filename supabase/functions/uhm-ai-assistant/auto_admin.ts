@@ -40,6 +40,9 @@ export const OUTCOMES: Record<string, string> = {
   limit_ai: "سقف هوش مصنوعی",
   gone: "پیام پاک شده بود",
   quick_dup: "تکراری (همون نفر)",
+  photo_showcase: "عکس بدون مشکل",
+  photo_unrelated: "عکس بی‌ربط",
+  photo_fail: "عکس باز نشد",
 };
 
 export function autoView(v: any, note = "") {

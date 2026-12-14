@@ -1,0 +1,600 @@
+// Chat, behaviour rules and the photo contest of uhm-ai-assistant end to end (fake Telegram,
+// database and AI providers): tag / reply → one AI call → polished reply; debounce and the
+// hidden caps; warning, the verified 32-second mute (lifted when Telegram makes it
+// permanent), no rights → ignore + admins told, admins never muted, severe → deleted +
+// «🔓 رفع سکوت»; photo scores out of 100 by two (or three) judges, one photo a day, the
+// ranking, the Friday announcement; the panel «💬 گپ، رفتار و عکس».
+// deno-lint-ignore-file no-explicit-any
+import { assert, assertEquals } from "../support/assert.ts";
+import { sourceEntry } from "../support/suites.ts";
+import { BOT_ID, loadHandler, runScenario, type Scenario, type TraceEntry } from "../support/world.ts";
+import { ADMIN, bot, callback, GROUP, groupMsg, hook, job, privateChat, replyTo, user } from "../support/updates.ts";
+import { FAKE } from "../support/ai_fakes.ts";
+
+const handler = await loadHandler(sourceEntry("uhm-ai-assistant"));
+const auto = await import("../../supabase/functions/uhm-ai-assistant/auto.ts");
+const mod = await import("../../supabase/functions/uhm-ai-assistant/moderation.ts");
+
+const run = (s: Omit<Scenario, "name">) => {
+  auto.resetAutoCaches();
+  mod.resetModCaches();
+  return runScenario(handler, "uhm-ai-assistant", { name: "t", ...s });
+};
+const fetches = (t: TraceEntry[]) => t.filter((e) => e.kind === "fetch") as any[];
+const tgCalls = (t: TraceEntry[], method: string) =>
+  fetches(t).filter((e) => e.url.includes("api.telegram.org/bot") && e.url.endsWith(`/${method}`)).map((e) => e.body);
+const rpcBodies = (t: TraceEntry[], name: string) =>
+  fetches(t).filter((e) => e.url.endsWith(`/rest/v1/rpc/uhm_ai_${name}`)).map((e) => e.body);
+const response = (t: TraceEntry[]) => t.find((e) => e.kind === "response") as any;
+const handled = (t: TraceEntry[]) => JSON.parse(response(t).text).handled;
+const groupSends = (t: TraceEntry[]) => tgCalls(t, "sendMessage").filter((b) => b.chat_id === GROUP);
+const adminSends = (t: TraceEntry[]) => tgCalls(t, "sendMessage").filter((b) => b.chat_id === 111 || b.chat_id === 222);
+
+const NOW = 1796464803; // 2026-12-05T10:00:03Z, the world's clock
+const gemini = { key_id: 1, provider: "gemini", model: "gemini-2.5-flash", secret: FAKE.gemini };
+const groq = { key_id: 2, provider: "groq", model: "openai/gpt-oss-120b", secret: FAKE.groq };
+const groqSees = { key_id: 2, provider: "groq", model: "meta-llama/llama-4-scout-17b-16e-instruct", secret: FAKE.groq };
+const answer = (content: string) => ({ __status: 200, __body: { choices: [{ message: { content } }] } });
+const out = (v: Record<string, unknown>) =>
+  answer(JSON.stringify({ reply: "", route: "chat", cards: [], mod: "none", why: "", ...v }));
+
+const tag = (text: string, extra: Record<string, unknown> = {}) => groupMsg(`@UHM009_BOT ${text}`, extra);
+const claim = (texts: string[], extra: Record<string, unknown> = {}) => ({
+  ok: true,
+  chat_id: GROUP,
+  user_id: 501,
+  message_id: 777,
+  texts,
+  memory: [],
+  mod: "on",
+  keep: 15,
+  ...extra,
+});
+const chatDb = (texts: string[], extra: Record<string, unknown> = {}, db: Record<string, unknown> = {}) => ({
+  "rpc:uhm_ai_chat_push": { id: 91 },
+  "rpc:uhm_ai_chat_claim": claim(texts, extra),
+  "rpc:uhm_ai_candidates": [groq, gemini],
+  ...db,
+});
+
+// ─── chat ────────────────────────────────────────────────────────────────────────────
+Deno.test("chat: a tag is a chat turn — typing, debounce claim, Gemini first, polished reply remembered", async () => {
+  const calls: any[] = [];
+  const t = await run({
+    request: { headers: hook, body: tag("سلام خوبی؟") },
+    db: chatDb(["سلام خوبی؟"], { memory: [{ role: "user", text: "قبلی" }, { role: "bot", text: "جواب قبلی" }] }),
+    http: {
+      "generativelanguage.googleapis.com": (body: any) => {
+        calls.push(body);
+        return out({ reply: "به عنوان یک هوش مصنوعی احساس ندارم. سلام رفیق! توپ توپم 😎🔥🎉🚗" });
+      },
+      "api.groq.com": () => {
+        throw new Error("Groq must not be called when Gemini answers");
+      },
+    },
+  });
+  assertEquals(handled(t), true);
+  const push = rpcBodies(t, "chat_push")[0];
+  assertEquals([push.p_chat, push.p_user, push.p_text, push.p_mentioned, push.p_reply_to], [
+    GROUP,
+    501,
+    "سلام خوبی؟",
+    true,
+    null,
+  ]);
+  assertEquals(tgCalls(t, "sendChatAction")[0].action, "typing");
+  assertEquals(rpcBodies(t, "chat_claim")[0], { p_id: 91, p_unlimited: false });
+  assertEquals(rpcBodies(t, "quota_take").length, 0, "chat does not use the question quota");
+  assertEquals(rpcBodies(t, "cache_get").length, 0, "chat is not cached");
+  assertEquals(calls.length, 1);
+  const system = calls[0].messages[0].content;
+  assert(system.includes("دستیار UHM"), "persona");
+  assert(system.includes("Ali") && system.includes("Test group") && system.includes("۱۳:۳۰"), "context");
+  assert(calls[0].messages[1].content.includes("جواب قبلی"), "memory");
+  const sent = groupSends(t)[0];
+  assertEquals(sent.text, "سلام رفیق! توپ توپم 😎🔥", "no 'as an AI', at most 2 emoji");
+  assertEquals(sent.reply_parameters.message_id, 777);
+  assert(rpcBodies(t, "chat_reply")[0].p_message > 5000);
+  assertEquals(rpcBodies(t, "chat_reply")[0], {
+    p_chat: GROUP,
+    p_user: 501,
+    p_message: rpcBodies(t, "chat_reply")[0].p_message,
+    p_text: sent.text,
+    p_kind: "chat",
+  });
+  const keep = fetches(t).filter((e) => e.url.endsWith("/uhm_cleanup_extend"))[0].body.p_minutes;
+  assertEquals(keep, 15);
+});
+
+Deno.test("chat: a reply to an assistant message counts even without a question", async () => {
+  const t = await run({
+    request: { headers: hook, body: groupMsg("خخخ عالی بود", replyTo(bot)) },
+    db: chatDb(["خخخ عالی بود"]),
+    http: { "generativelanguage.googleapis.com": out({ reply: "😄 قابلی نداشت!" }) },
+  });
+  assertEquals(handled(t), true);
+  assertEquals(rpcBodies(t, "chat_push")[0].p_reply_to, 600);
+  assertEquals(rpcBodies(t, "chat_push")[0].p_mentioned, false);
+  assertEquals(groupSends(t)[0].text, "😄 قابلی نداشت!");
+});
+
+Deno.test("chat: a newer message of the same member answers — this one stays silent", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("یه چیز دیگه") },
+    db: { "rpc:uhm_ai_chat_push": { id: 90 }, "rpc:uhm_ai_chat_claim": null },
+  });
+  assertEquals(handled(t), true);
+  assertEquals(groupSends(t).length, 0);
+  assertEquals(rpcBodies(t, "candidates").length, 0);
+});
+
+Deno.test("chat: hidden caps — one friendly notice, later silence; ignored members get nothing", async () => {
+  const first = await run({
+    request: { headers: hook, body: tag("بازم سلام") },
+    db: {
+      "rpc:uhm_ai_chat_push": { id: 1 },
+      "rpc:uhm_ai_chat_claim": { ok: false, reason: "user_daily", notice: true },
+    },
+  });
+  assert(groupSends(first)[0].text.includes("امروز حسابی گپ زدیم"));
+  assertEquals(rpcBodies(first, "chat_cap_noted")[0], { p_chat: GROUP, p_user: 501, p_reason: "user_daily" });
+
+  const later = await run({
+    request: { headers: hook, body: tag("بازم سلام") },
+    db: {
+      "rpc:uhm_ai_chat_push": { id: 2 },
+      "rpc:uhm_ai_chat_claim": { ok: false, reason: "group_daily", notice: false },
+    },
+  });
+  assertEquals(groupSends(later).length, 0);
+
+  const ignored = await run({
+    request: { headers: hook, body: tag("سلام") },
+    db: { "rpc:uhm_ai_chat_push": { ignored: true } },
+  });
+  assertEquals([handled(ignored), groupSends(ignored).length], [true, 0]);
+});
+
+Deno.test("chat: an Assetto Corsa question uses the cards (👍/👎 + hit), without a card it goes to unanswered", async () => {
+  const card = { id: 23, problem: "تصویر موقع حرکت تار و کشیده می‌شه", solution: "Motion Blur رو صفر کن.", rank: 0.9 };
+  const t = await run({
+    request: { headers: hook, body: tag("تصویر بازی موقع حرکت تار میشه چیکار کنم") },
+    db: chatDb(["تصویر بازی موقع حرکت تار میشه چیکار کنم"], {}, {
+      "rpc:uhm_ai_kb_search": { rev: 140, items: [] },
+      "rpc:uhm_ai_kb_semantic": { items: [{ ...card, sim: 0.86 }] },
+      "rpc:uhm_ai_kb_emb_key": { key_id: 3, secret: FAKE.gemini },
+    }),
+    http: {
+      "generativelanguage.googleapis.com": (body: any, url: URL) =>
+        url.pathname.includes(":batchEmbedContents")
+          ? {
+            __status: 200,
+            __body: { embeddings: body.requests.map(() => ({ values: [1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1] })) },
+          }
+          : out({ reply: "Motion Blur رو از تنظیمات صفر کن.", route: "ac", cards: [1] }),
+    },
+  });
+  const sent = groupSends(t)[0];
+  assertEquals(sent.reply_markup.inline_keyboard[0][0].callback_data, "ai:fb:23:1");
+  assertEquals(rpcBodies(t, "kb_hit")[0], { p_ids: [23] });
+  assertEquals(rpcBodies(t, "chat_reply")[0].p_kind, "ac");
+  assertEquals(fetches(t).filter((e) => e.url.endsWith("/uhm_cleanup_extend"))[0].body.p_minutes, 30);
+  assertEquals(sent.text, "Motion Blur رو از تنظیمات صفر کن.");
+
+  const none = await run({
+    request: { headers: hook, body: tag("فلان مود عجیب کار نمیکنه چرا") },
+    db: chatDb(["فلان مود عجیب کار نمیکنه چرا"]),
+    http: {
+      "generativelanguage.googleapis.com": out({ reply: "اینو هنوز دقیق نمی‌دونم 🙏", route: "ac", cards: [] }),
+    },
+  });
+  assertEquals(groupSends(none)[0].text, "اینو هنوز دقیق نمی‌دونم 🙏");
+  assertEquals(rpcBodies(none, "kb_unanswered_add")[0].p_question, "فلان مود عجیب کار نمیکنه چرا");
+});
+
+Deno.test("chat: no AI slot → a short busy line, nothing remembered", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("سلام") },
+    db: { ...chatDb(["سلام"]), "rpc:uhm_ai_candidates": [], "rpc:uhm_ai_capacity": { available: 0 } },
+  });
+  assert(groupSends(t)[0].text.includes("چند دقیقه دیگه"));
+  assertEquals(rpcBodies(t, "chat_reply").length, 0);
+});
+
+// ─── behaviour ───────────────────────────────────────────────────────────────────────
+const botAdmin = { status: "administrator", can_restrict_members: true, can_delete_messages: true };
+const member = (until: number, extra: Record<string, unknown> = {}) => (body: any) =>
+  body.user_id === BOT_ID ? botAdmin : { status: "restricted", until_date: until, can_send_messages: false, ...extra };
+
+Deno.test("behaviour: first mild offence → polite warning, logged; no mute", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("ربات خنگ") },
+    db: { ...chatDb(["ربات خنگ"]), "rpc:uhm_ai_offense_prior": 0 },
+    tg: { getChatMember: member(NOW + 32) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "باشه", mod: "mild", why: "توهین سبک" }) },
+  });
+  assertEquals(tgCalls(t, "restrictChatMember").length, 0);
+  assert(groupSends(t)[0].text.includes("Ali جان، بیا محترمانه گپ بزنیم"), groupSends(t)[0].text);
+  const log = rpcBodies(t, "offense_add")[0];
+  assertEquals([log.p_level, log.p_action, log.p_reason], ["mild", "warn", "توهین سبک"]);
+  assertEquals(rpcBodies(t, "chat_reply").length, 0, "the model's reply is not sent");
+});
+
+Deno.test("behaviour: a repeat / medium offence → a real 32 s mute, verified with getChatMember", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("فحش") },
+    db: { ...chatDb(["فحش"]), "rpc:uhm_ai_offense_prior": 1 },
+    tg: { getChatMember: member(NOW + 32) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "…", mod: "medium", why: "فحش به ربات" }) },
+  });
+  const mute = tgCalls(t, "restrictChatMember");
+  assertEquals(mute.length, 1);
+  assertEquals(mute[0], {
+    chat_id: GROUP,
+    user_id: 501,
+    permissions: { can_send_messages: false },
+    use_independent_chat_permissions: true,
+    until_date: NOW + 32,
+  });
+  assert(mute[0].until_date - NOW >= 30, "never under Telegram's 30 s (= forever)");
+  const checks = tgCalls(t, "getChatMember").map((b) => b.user_id);
+  assertEquals(checks, [BOT_ID, 501], "rights first, then the verification");
+  assert(groupSends(t)[0].text.startsWith("🤐 Ali جان، ۳۰ ثانیه استراحت"), groupSends(t)[0].text);
+  assertEquals(rpcBodies(t, "offense_add")[0].p_action, "mute");
+  assertEquals(adminSends(t).length, 0, "admins are only told about severe ones");
+});
+
+Deno.test("behaviour: Telegram made the mute permanent → lifted at once with the group's defaults", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("فحش") },
+    db: { ...chatDb(["فحش"]), "rpc:uhm_ai_offense_prior": 2 },
+    tg: {
+      getChatMember: member(0),
+      getChat: { id: GROUP, permissions: { can_send_messages: true, can_send_photos: false } },
+    },
+    http: { "generativelanguage.googleapis.com": out({ reply: "…", mod: "medium", why: "فحش" }) },
+  });
+  const calls = tgCalls(t, "restrictChatMember");
+  assertEquals(calls.length, 2);
+  assertEquals(calls[1].permissions, { can_send_messages: true, can_send_photos: false });
+  assertEquals(calls[1].until_date, undefined);
+  const log = rpcBodies(t, "offense_add")[0];
+  assertEquals([log.p_action, log.p_ignore_sec], ["failed", 30]);
+});
+
+Deno.test("behaviour: without the right to restrict → ignored for 30 s and the admins are told", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("فحش") },
+    db: { ...chatDb(["فحش"]), "rpc:uhm_ai_offense_prior": 3 },
+    tg: { getChatMember: (b: any) => (b.user_id === BOT_ID ? { status: "member" } : { status: "member" }) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "…", mod: "medium", why: "فحش" }) },
+  });
+  assertEquals(tgCalls(t, "restrictChatMember").length, 0);
+  assert(groupSends(t)[0].text.includes("۳۰ ثانیه جوابت رو نمی‌دم"));
+  const log = rpcBodies(t, "offense_add")[0];
+  assertEquals([log.p_action, log.p_ignore_sec], ["ignore", 30]);
+  assertEquals(adminSends(t).length, 2);
+  assert(adminSends(t)[0].text.includes("Ban users"));
+});
+
+Deno.test("behaviour: admins are never muted — a joke instead", async () => {
+  const t = await run({
+    request: { headers: hook, body: groupMsg("@UHM009_BOT فحش", { from: user(ADMIN) }) },
+    db: chatDb(["فحش"], { user_id: ADMIN }),
+    tg: { getChatMember: member(NOW + 32) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "…", mod: "severe", why: "فحش رکیک" }) },
+  });
+  assertEquals(tgCalls(t, "restrictChatMember").length, 0);
+  assertEquals(tgCalls(t, "deleteMessage").length, 0);
+  assert(groupSends(t)[0].text.includes("ادمین‌ها رو نمی‌شه ساکت کرد"));
+  assertEquals(rpcBodies(t, "offense_add")[0].p_action, "admin");
+});
+
+Deno.test("behaviour: severe → message deleted, mute, admins get «🔓 رفع سکوت»; the button lifts it", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("محتوای جنسی") },
+    db: { ...chatDb(["محتوای جنسی"]), "rpc:uhm_ai_offense_prior": 0 },
+    tg: { getChatMember: member(NOW + 33) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "…", mod: "severe", why: "محتوای جنسی" }) },
+  });
+  assertEquals(tgCalls(t, "deleteMessage")[0], { chat_id: GROUP, message_id: 777 });
+  assertEquals(tgCalls(t, "restrictChatMember").length, 1);
+  const dm = adminSends(t);
+  assertEquals(dm.length, 2);
+  assert(dm[0].text.includes("تخلف شدید") && dm[0].text.includes("محتوای جنسی"), dm[0].text);
+  assertEquals(dm[0].reply_markup.inline_keyboard[0][0], { text: "🔓 رفع سکوت", callback_data: `ai:um:${GROUP}:501` });
+  assertEquals(groupSends(t)[0].reply_parameters, undefined, "the deleted message is not replied to");
+
+  const un = await run({
+    request: { headers: hook, body: callback(`ai:um:${GROUP}:501`, { chat: privateChat(ADMIN), from: user(ADMIN) }) },
+    tg: { getChat: { id: GROUP, permissions: { can_send_messages: true } } },
+  });
+  assertEquals(tgCalls(un, "restrictChatMember")[0], {
+    chat_id: GROUP,
+    user_id: 501,
+    permissions: { can_send_messages: true },
+    use_independent_chat_permissions: true,
+  });
+  assertEquals(tgCalls(un, "answerCallbackQuery")[0].text, "🔓 سکوتش برداشته شد");
+
+  const stranger = await run({ request: { headers: hook, body: callback(`ai:um:${GROUP}:501`) } });
+  assertEquals(tgCalls(stranger, "restrictChatMember").length, 0, "only bot admins");
+});
+
+Deno.test("behaviour: mode warn-only never mutes; off ignores the label and replies", async () => {
+  const warn = await run({
+    request: { headers: hook, body: tag("فحش") },
+    db: { ...chatDb(["فحش"], { mod: "warn" }), "rpc:uhm_ai_offense_prior": 5 },
+    tg: { getChatMember: member(NOW + 32) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "…", mod: "medium", why: "فحش" }) },
+  });
+  assertEquals(tgCalls(warn, "restrictChatMember").length, 0);
+  assertEquals(rpcBodies(warn, "offense_add")[0].p_action, "warn");
+
+  const off = await run({
+    request: { headers: hook, body: tag("فحش") },
+    db: chatDb(["فحش"], { mod: "off" }),
+    http: { "generativelanguage.googleapis.com": out({ reply: "باشه رفیق.", mod: "medium", why: "فحش" }) },
+  });
+  assertEquals(rpcBodies(off, "offense_add").length, 0);
+  assertEquals(groupSends(off)[0].text, "باشه رفیق.");
+});
+
+// ─── photos ──────────────────────────────────────────────────────────────────────────
+const photoMsg = (caption: string, extra: Record<string, unknown> = {}) =>
+  groupMsg(undefined, {
+    photo: [{ file_id: "SMALL", file_unique_id: "u-small" }, { file_id: "BIG", file_unique_id: "u-big" }],
+    caption,
+    ...extra,
+  });
+const photoFile = {
+  getFile: { file_id: "BIG", file_path: "photos/file_9.jpg", file_size: 4 },
+  "file_9.jpg": { __status: 200, __text: "JPEG" },
+};
+const KEYS = ["art", "quality", "realism", "focus", "light", "composition", "color", "angle", "detail", "mood"];
+const judge = (base: number[], extra: Record<string, unknown> = {}) =>
+  answer(JSON.stringify({
+    kind: "showcase",
+    scores: Object.fromEntries(KEYS.map((k, i) => [k, [base[i], `دلیل ${k}`]])),
+    strengths: ["نور غروب قشنگه"],
+    flaws: ["نشانگر موس دیده می‌شه"],
+    ...extra,
+  }));
+const A = [7.2, 6.0, 6.8, 7.0, 7.4, 6.5, 7.0, 6.1, 6.6, 7.3];
+const B = [7.0, 6.3, 6.5, 6.9, 7.1, 6.6, 6.8, 6.0, 6.4, 7.6];
+
+Deno.test("photo: tag + «نمره بده» → two judges averaged, the code sums, rank + tips + one-a-day reservation", async () => {
+  const providers: string[] = [];
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    db: {
+      "rpc:uhm_ai_photo_take": { ok: true, id: 5 },
+      "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees],
+      "rpc:uhm_ai_photo_save": { week_rank: 2, week_people: 7, best: true, all_rank: 4, count: 3 },
+    },
+    tg: photoFile,
+    http: {
+      "generativelanguage.googleapis.com": (body: any) => {
+        providers.push("gemini");
+        assert(!JSON.stringify(body).includes("نمره بده"), "the caption is never shown to the judges");
+        assertEquals(body.temperature, 0.2);
+        return judge(A);
+      },
+      "api.groq.com": () => (providers.push("groq"), judge(B)),
+    },
+  });
+  assertEquals(handled(t), true);
+  assertEquals(providers.sort(), ["gemini", "groq"], "two different judges, no third");
+  const take = rpcBodies(t, "photo_take")[0];
+  assertEquals([take.p_chat, take.p_user, take.p_file, take.p_uid], [GROUP, 501, "BIG", "u-big"]);
+  const save = rpcBodies(t, "photo_save")[0];
+  // per criterion: mean of the two judges rounded to 0.1; total = sum
+  const expected = KEYS.map((_, i) => Math.round(((A[i] + B[i]) / 2) * 10) / 10);
+  assertEquals(KEYS.map((k) => save.p_scores[k]), expected);
+  assertEquals(save.p_total, Math.round(expected.reduce((s, x) => s + x, 0) * 10) / 10);
+  assertEquals(save.p_judges, 2);
+  const sent = groupSends(t)[0];
+  assert(sent.text.includes("از ۱۰۰"), sent.text);
+  assert(sent.text.includes("رتبه‌ی هفته: ۲ از ۷"));
+  assert(sent.text.includes("🎨 هنر و خلاقیت"));
+  assert(sent.text.includes("نکته‌های اسِتو کورسا"));
+  assertEquals(rpcBodies(t, "bot_msg_add")[0].p_kind, "photo", "a reply to the score is a chat turn");
+});
+
+const geminiSeesFlash = { key_id: 1, provider: "gemini", model: "gemini-2.5-flash", secret: FAKE.gemini };
+
+Deno.test("photo: judges disagree by more than 1.5 on a criterion → a third judge, median", async () => {
+  let n = 0;
+  const far = [...B];
+  far[0] = 9.5; // art: 7.2 vs 9.5
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT تحلیل کن") },
+    db: {
+      "rpc:uhm_ai_photo_take": { ok: true, id: 6 },
+      "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees],
+      "rpc:uhm_ai_photo_save": { week_rank: 1, week_people: 1, best: true },
+    },
+    tg: photoFile,
+    http: {
+      "generativelanguage.googleapis.com": () => (n++, n === 1 ? judge(A) : judge([8.0, ...A.slice(1)])),
+      "api.groq.com": () => judge(far),
+    },
+  });
+  const save = rpcBodies(t, "photo_save")[0];
+  assertEquals(save.p_judges, 3);
+  assertEquals(save.p_scores.art, 8.0, "median of 7.2, 9.5, 8.0");
+});
+
+Deno.test("photo: one a day, duplicates keep the earlier score, not a showcase → the right path", async () => {
+  const daily = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    db: { "rpc:uhm_ai_photo_take": { ok: false, reason: "daily", total: 71.4, message_id: 650 } },
+  });
+  const d = groupSends(daily)[0].text;
+  assert(d.includes("روزی فقط یک عکس") && d.includes("۷۱٫۴") && d.includes("t.me/c/1234567890/650"), d);
+  assertEquals(rpcBodies(daily, "candidates").length, 0);
+
+  const dup = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    db: { "rpc:uhm_ai_photo_take": { ok: false, reason: "dup", total: 66, name: "Reza", message_id: 640 } },
+  });
+  assert(groupSends(dup)[0].text.includes("قبلاً ثبت شده (Reza)"));
+
+  const meme = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT چطوره") },
+    db: { "rpc:uhm_ai_photo_take": { ok: true, id: 7 }, "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees] },
+    tg: photoFile,
+    http: {
+      "generativelanguage.googleapis.com": answer('{"kind":"unrelated"}'),
+      "api.groq.com": answer('{"kind":"unrelated"}'),
+    },
+  });
+  assertEquals(rpcBodies(meme, "photo_drop")[0], { p_id: 7 }, "the day is free again");
+  assert(groupSends(meme)[0].text.includes("عکس بازی نیست"));
+  assertEquals(rpcBodies(meme, "photo_save").length, 0);
+
+  const adult = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    db: {
+      "rpc:uhm_ai_photo_take": { ok: true, id: 8 },
+      "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees],
+      "rpc:uhm_ai_mod_mode": "on",
+      "rpc:uhm_ai_offense_prior": 0,
+    },
+    tg: { ...photoFile, getChatMember: member(NOW + 32) },
+    http: {
+      "generativelanguage.googleapis.com": answer('{"kind":"adult"}'),
+      "api.groq.com": answer('{"kind":"adult"}'),
+    },
+  });
+  assertEquals(tgCalls(adult, "deleteMessage").length, 1);
+  assertEquals(tgCalls(adult, "restrictChatMember").length, 1);
+});
+
+Deno.test("photo: a photo with a tag but no scoring word keeps the usual photo help", async () => {
+  const t = await run({
+    request: { headers: hook, body: photoMsg("@UHM009_BOT این ارور چیه؟") },
+    db: { "rpc:uhm_ai_quota_take": { ok: false, reason: "disabled" } },
+  });
+  assertEquals(rpcBodies(t, "photo_take").length, 0);
+  assertEquals(rpcBodies(t, "quota_take").length, 1);
+});
+
+Deno.test("photo: /photos shows the weekly and all-time top 10 with links and my photos", async () => {
+  const t = await run({
+    request: { headers: hook, body: groupMsg("/photos") },
+    db: {
+      "rpc:uhm_ai_photo_top": {
+        week: [{ rank: 1, name: "Reza", message_id: 640, total: 81.3 }, {
+          rank: 2,
+          name: "Ali",
+          message_id: 650,
+          total: 74,
+        }],
+        all: [{ rank: 1, name: "Sara", message_id: 100, total: 88.8 }],
+        mine: { count: 3, best: { total: 74 }, week_rank: 2, week_people: 9, all_rank: 5, today: true },
+      },
+    },
+  });
+  const text = groupSends(t)[0].text;
+  assert(text.includes('🥇 <a href="https://t.me/c/1234567890/640">Reza</a> — <b>۸۱٫۳</b>'), text);
+  assert(text.includes("🌟 <b>همه‌ی دوران</b>") && text.includes("Sara"));
+  assert(text.includes("رتبه‌ی هفته ۲ از ۹"));
+  assertEquals(rpcBodies(t, "photo_top")[0], { p_chat: GROUP, p_user: 501 });
+});
+
+Deno.test("photo: Friday night the cron posts the photo of the week with the league points", async () => {
+  const t = await run({
+    request: { headers: job, body: {} },
+    db: {
+      "rpc:uhm_ai_photo_week_due": true,
+      "rpc:uhm_ai_photo_week_claim": [{
+        chat_id: GROUP,
+        week: "2026-12-05",
+        people: 9,
+        top: [
+          { rank: 1, name: "Reza", message_id: 640, file_id: "F1", total: 81.3, points: 10 },
+          { rank: 2, name: "Ali", message_id: 650, file_id: "F2", total: 74, points: 6 },
+          { rank: 3, name: "Sara", message_id: 660, file_id: "F3", total: 70.1, points: 3 },
+        ],
+      }],
+    },
+  });
+  assertEquals(JSON.parse(response(t).text).photo_week, true);
+  const p = tgCalls(t, "sendPhoto")[0];
+  assertEquals(p.photo, "F1");
+  assert(p.caption.includes("عکس برتر هفته") && p.caption.includes("<b>+۱۰</b>") && p.caption.includes("<b>+۳</b>"));
+});
+
+// ─── panel ───────────────────────────────────────────────────────────────────────────
+const VIEW = {
+  settings: { enabled: true, chat: "on", user_daily: 200, group_daily: 2000, keep: 15, mod: "on", photo: true },
+  today: { chat_chat: 40, chat_ac: 5, mod_mute: 2, photo_scored: 3 },
+  people: 12,
+  offenses: [{ at: "2026-12-05T09:00:00Z", name: "Bad", level: "medium", reason: "فحش", action: "mute" }],
+  photos: [{ id: 5, at: "2026-12-05T09:00:00Z", name: "Reza", total: 81.3, chat_id: GROUP, message_id: 640 }],
+};
+
+Deno.test("panel: «💬 گپ، رفتار و عکس» shows the numbers and changes settings", async () => {
+  const admin = { chat: privateChat(ADMIN), from: user(ADMIN) };
+  const t = await run({
+    request: { headers: hook, body: callback("ai:ch", admin) },
+    db: { "rpc:uhm_ai_chat_view": VIEW },
+  });
+  const view = tgCalls(t, "editMessageText")[0];
+  assert(view.text.includes("گپ، رفتار و عکس") && view.text.includes("۴۵ جواب گپ"), view.text);
+  assert(view.text.includes("سکوت ۲") && view.text.includes("Reza"));
+  const buttons = view.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+  for (const d of ["ai:ch:c", "ai:ch:f", "ai:ch:m", "ai:ch:u:+", "ai:ch:rm:5", "ai:ch:rl"]) {
+    assert(buttons.includes(d), d);
+  }
+
+  const m = await run({
+    request: { headers: hook, body: callback("ai:ch:m", admin) },
+    db: { "rpc:uhm_ai_chat_view": VIEW },
+  });
+  assertEquals(rpcBodies(m, "chat_settings_update")[0], { p_mod: "off" });
+  const u = await run({
+    request: { headers: hook, body: callback("ai:ch:u:+", admin) },
+    db: { "rpc:uhm_ai_chat_view": VIEW },
+  });
+  assertEquals(rpcBodies(u, "chat_settings_update")[0], { p_user_daily: 250 });
+  const rm = await run({
+    request: { headers: hook, body: callback("ai:ch:rm:5", admin) },
+    db: { "rpc:uhm_ai_chat_view": VIEW, "rpc:uhm_ai_photo_remove": { ok: true, name: "Reza", total: 81.3 } },
+  });
+  assertEquals(rpcBodies(rm, "photo_remove")[0], { p_id: 5 });
+  assert(tgCalls(rm, "editMessageText")[0].text.includes("از جدول حذف شد"));
+
+  const main = await run({
+    request: { headers: hook, body: callback("ai:p", admin) },
+    db: { "rpc:uhm_ai_admin_view": {} },
+  });
+  const all = tgCalls(main, "editMessageText")[0].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+  assert(all.includes("ai:ch"), "entry in the main panel");
+});
+
+Deno.test("panel: remove a photo by pasting its link", async () => {
+  const t = await run({
+    request: {
+      headers: hook,
+      body: {
+        update_id: 1,
+        message: {
+          message_id: 9,
+          date: 1,
+          chat: privateChat(ADMIN),
+          from: user(ADMIN),
+          text: "https://t.me/c/1234567890/640",
+        },
+      },
+    },
+    db: {
+      "rpc:uhm_ai_session_get": { state: "ch_photo", data: {} },
+      "rpc:uhm_ai_photo_remove": { ok: true, name: "Reza", total: 81.3 },
+      "rpc:uhm_ai_chat_view": VIEW,
+    },
+  });
+  assertEquals(rpcBodies(t, "photo_remove")[0], { p_chat: GROUP, p_message: 640 });
+  assert(tgCalls(t, "sendMessage")[0].text.includes("از جدول حذف شد"));
+});

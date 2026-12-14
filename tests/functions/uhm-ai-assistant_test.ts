@@ -146,7 +146,6 @@ Deno.test("limits: per-user day, gap; cache hits skip the limits", async () => {
 Deno.test("chatter, other users' replies and private users are not claimed", async () => {
   for (
     const body of [
-      question("خخخ عالی بود"),
       groupMsg("وردل چطوریه؟"),
       groupMsg("/score", replyTo(bot)),
       privateMsg(501, "سلام"),
@@ -157,6 +156,19 @@ Deno.test("chatter, other users' replies and private users are not claimed", asy
     assertEquals(handled(t), false);
     assertEquals(fetches(t).length, 0);
   }
+  // A reply to a bot message that is not the assistant's (a game message; chat_push → null)
+  // without a question keeps going down the chain: only the chat check touched the database.
+  const game = await run({ request: { headers: hook, body: question("خخخ عالی بود") } });
+  assertEquals(handled(game), false);
+  assertEquals(fetches(game).map((e) => new URL(e.url).pathname), ["/rest/v1/rpc/uhm_ai_chat_push"]);
+  assertEquals(rpcBodies(game, "chat_push")[0], {
+    p_chat: GROUP,
+    p_user: 501,
+    p_message: rpcBodies(game, "chat_push")[0].p_message,
+    p_text: "خخخ عالی بود",
+    p_reply_to: rpcBodies(game, "chat_push")[0].p_reply_to,
+    p_mentioned: false,
+  });
   const intro = await run({ request: { headers: hook, body: groupMsg("@UHM009_BOT") } });
   assert(tgCalls(intro, "sendMessage")[0].text.includes("دستیار راهنمای ربات"));
 });
@@ -433,6 +445,7 @@ Deno.test("cron: tags the waiting users once a slot is free", async () => {
     knowledge: false,
     embeddings: false,
     drafts: false,
+    photo_week: false,
   });
   const sent = tgCalls(t, "sendMessage");
   assert(sent[0].text.includes('<a href="tg://user?id=501">Ali &lt;b&gt;</a>'), sent[0].text);

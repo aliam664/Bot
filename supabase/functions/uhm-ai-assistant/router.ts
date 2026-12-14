@@ -8,16 +8,23 @@
 //     diagnosis (log_check.ts, no AI)
 //   • 👍/👎 under automatic answers ("ai:af:*", anyone; the answers themselves come from
 //     the cron job — see auto.ts)
+//   • chat (chat.ts): a tag of @UHM009_BOT or a reply to any message of the assistant —
+//     friendly replies, bot guide, Assetto Corsa cards, behaviour rules (moderation.ts)
+//   • photo contest (photo_score.ts): photo + tag / reply + «نمره بده»; /photos = ranking
+// Replies to messages that are not the assistant's (game messages) keep the old question
+// flow (chat_push answers null for them, and when chat is switched off).
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
 // is not held up by the AI provider.
 import { isGroupChat } from "../_shared/chat.ts";
-import { answerCallback } from "./clients.ts";
+import { answerCallback, rpc } from "./clients.ts";
 import { handleAdminMessage, handleCallback } from "./admin.ts";
 import { answerGroup, answerPhoto, groupTrigger } from "./group.ts";
 import { background } from "./background.ts";
 import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
 import { autoFeedback } from "./auto.ts";
 import { checkLog, isLogFile } from "./log_check.ts";
+import { chatTrigger, runChat } from "./chat.ts";
+import { isPhotosCommand, photoBoard, scorePhoto, scoreTrigger } from "./photo_score.ts";
 
 export { background };
 
@@ -62,7 +69,32 @@ export async function handleUpdate(u: any): Promise<boolean> {
     await background(() => learnInGroup(m));
     return true;
   }
+  if (isGroupChat(m?.chat) && isPhotosCommand(m)) {
+    await background(() => photoBoard(m));
+    return true;
+  }
   if (isGroupChat(m?.chat)) {
+    const st = scoreTrigger(m);
+    if (st) {
+      await background(() => scorePhoto(m, st));
+      return true;
+    }
+    const ct = chatTrigger(m);
+    if (ct) {
+      const push = await rpc("chat_push", {
+        p_chat: m.chat.id,
+        p_user: m.from.id,
+        p_message: m.message_id,
+        p_text: ct.text.slice(0, 1200),
+        p_reply_to: ct.replyTo,
+        p_mentioned: ct.mentioned,
+      }).catch(() => null);
+      if (push?.ignored) return true; // 30 s without answers (moderation)
+      if (push?.id) {
+        await background(() => runChat(m, ct, Number(push.id)));
+        return true;
+      }
+    }
     const t = groupTrigger(m);
     if (!t) return false;
     await background(() => (t.photo ? answerPhoto(m, t.question, t.photo) : answerGroup(m, t.question)));
