@@ -7,7 +7,17 @@ import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
 import { notifyAdmins, rpc, sendAssistant, tgQuiet } from "./clients.ts";
 import { ANSWER_KEEP_MIN, BOT_ID, isAdminUser, KNOWLEDGE_VERSION, MAX_QUESTION_CHARS } from "./config.ts";
-import { buildKbMessages, type Card, DONT_KNOW, isNoAnswer, type Photo, photoOf, takeRefs, topicOf } from "./kb.ts";
+import {
+  buildKbMessages,
+  type Card,
+  DONT_KNOW,
+  isNoAnswer,
+  type Photo,
+  photoOf,
+  takeRefs,
+  topicOf,
+  worthUnanswered,
+} from "./kb.ts";
 import { findCards, type Found, wordSearch } from "./kb_find.ts";
 import { sendPhotos } from "./media.ts";
 import { ask, complete } from "./pool.ts";
@@ -123,7 +133,7 @@ export function readCached(raw: string): { text: string; ids: number[] } {
 
 /** Honest "not yet": the question goes to the admins' list of things to teach. */
 async function dontKnow(m: any, question: string) {
-  if (question) {
+  if (question && worthUnanswered(question)) {
     const hash = await sha256Hex(`unanswered|${normalizeQuestion(question)}`);
     await rpc("kb_unanswered_add", { p_hash: hash, p_question: question, p_chat: m.chat.id }).catch(() => null);
   }

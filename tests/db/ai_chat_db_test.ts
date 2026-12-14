@@ -29,6 +29,7 @@ const MIGRATIONS = [
   /_uhm_ai_chat\.sql$/,
   /_uhm_ai_photo_admins\.sql$/,
   /_uhm_ai_photo_archive\.sql$/,
+  /_uhm_ai_chat_memory\.sql$/,
 ].map(read);
 const CHAT = -1005551112222;
 const OTHER = -1005553334444;
@@ -130,8 +131,10 @@ Deno.test({
         mod: "on",
         photo: true,
         photo_daily: 3,
+        memory: true,
+        remind: true,
       });
-      assertEquals([v.offenses, v.photos, v.people], [[], [], 0]);
+      assertEquals([v.offenses, v.photos, v.people, v.memories, v.reminders], [[], [], 0, 0, 0]);
       assertEquals(await one(db, "select public.uhm_ai_mod_mode()"), "on");
     });
 
@@ -455,6 +458,127 @@ Deno.test({
       assert(lp.includes("lp"));
     });
 
+    await t.step("memory: style counters, a rewrite every few turns, save / add / nick / forget / off", async () => {
+      const turn = (user: number, words = 3, latin = false) =>
+        one(db, "select public.uhm_ai_memory_turn($1, $2, $3, $4, 0, $5)", [CHAT, user, "U" + user, words, latin]);
+      assertEquals((await turn(9001)).due, false);
+      assertEquals((await turn(9001, 5, true)).due, false);
+      const due = await turn(9001);
+      assertEquals(due.due, true, "the first rewrite after 3 turns");
+      assert(Array.isArray(due.turns));
+      assertEquals(due.profile.facts, []);
+      for (let i = 0; i < 5; i++) assertEquals((await turn(9001)).due, false);
+      assertEquals((await turn(9001)).due, true, "then every 6 turns");
+
+      await one(db, "select public.uhm_ai_memory_save($1, $2::jsonb, $3, $4)", [
+        9001,
+        JSON.stringify(["فرمان G29 داره", " ", "ماشینش M4"]),
+        "کوتاه و شوخ",
+        "کاپیتان",
+      ]);
+      let p = await one(db, "select public.uhm_ai_memory_get(9001)");
+      assertEquals([p.facts, p.style, p.nick], [["فرمان G29 داره", "ماشینش M4"], "کوتاه و شوخ", "کاپیتان"]);
+      assertEquals(p.stats.msgs, 9);
+      assertEquals(p.stats.latin, 1);
+      // null nick keeps it; '' clears it
+      await one(db, "select public.uhm_ai_memory_save(9001, $1::jsonb, 'x', null)", [JSON.stringify(["a b c"])]);
+      assertEquals((await one(db, "select public.uhm_ai_memory_get(9001)")).nick, "کاپیتان");
+      await one(db, "select public.uhm_ai_memory_save(9001, $1::jsonb, 'x', '')", [JSON.stringify(["a b c"])]);
+      assertEquals((await one(db, "select public.uhm_ai_memory_get(9001)")).nick, null);
+
+      for (let i = 0; i < 17; i++) await one(db, "select public.uhm_ai_memory_add(9001, 'U', $1)", [`نکته ${i}`]);
+      await one(db, "select public.uhm_ai_memory_add(9001, 'U', 'نکته 3')");
+      p = await one(db, "select public.uhm_ai_memory_get(9001)");
+      assertEquals(p.facts.length, 15, "the newest 15");
+      assertEquals(p.facts.at(-1), "نکته 3", "a repeated fact moves to the end, once");
+      assertEquals(p.facts.filter((f: string) => f === "نکته 3").length, 1);
+      assertEquals(await one(db, "select public.uhm_ai_memory_nick(9002, 'U', 'داداش')"), true);
+      assertEquals((await one(db, "select public.uhm_ai_memory_get(9002)")).nick, "داداش");
+
+      // the claim carries the profile and the live settings
+      await db.exec("delete from public.uhm_ai_chat_log");
+      const id = (await push(db, 9001, 4100, "سلام", null, true)).id;
+      await db.exec("update public.uhm_ai_chat_log set created_at = now() - interval '5 seconds'");
+      const c = await claim(db, id);
+      assertEquals(c.profile.facts.length, 15);
+      assertEquals(c.live, { photo: true, photo_daily: 3, memory: true, remind: true, mod: "on", keep: 15 });
+      assertEquals(c.reminders, 0);
+
+      assertEquals((await one(db, "select public.uhm_ai_chat_view()")).memories, 2);
+      await one(db, "select public.uhm_ai_chat_settings_update(p_memory => false)");
+      assertEquals(await one(db, "select public.uhm_ai_memory_get(9001)"), null, "off: not used");
+      assertEquals((await turn(9001)).due, false, "off: nothing counted");
+      assertEquals(await one(db, "select public.uhm_ai_memory_add(9001, 'U', 'x y z')"), false);
+      await one(db, "select public.uhm_ai_chat_settings_update(p_memory => true)");
+
+      assertEquals(await one(db, "select public.uhm_ai_memory_forget(9002)"), true);
+      assertEquals(await one(db, "select public.uhm_ai_memory_forget(9002)"), false);
+      assertEquals(await one(db, "select public.uhm_ai_memory_wipe()"), 1);
+      assertEquals(await one(db, "select count(*)::int from public.uhm_ai_user_memory"), 0);
+    });
+
+    await t.step("reminders: 30 s – 31 days ahead, 5 waiting each, list / cancel, each sent once, off", async () => {
+      const add = (user: number, due: string, body = "بازی") =>
+        one(
+          db,
+          `select public.uhm_ai_remind_add($1, 12, $2, 'U', $3, now() + $4::interval, 4100)`,
+          [CHAT, user, body, due],
+        );
+      assertEquals((await add(9101, "5 seconds")).reason, "time");
+      assertEquals((await add(9101, "32 days")).reason, "time");
+      assertEquals(
+        (await one(db, "select public.uhm_ai_remind_add(5, 1, 9101, 'U', 'x', now() + interval '1 hour')")).reason,
+        "bad",
+      );
+      for (let i = 1; i <= 5; i++) assertEquals((await add(9101, `${i} hours`, `کار ${i}`)).ok, true);
+      const full = await add(9101, "6 hours");
+      assertEquals([full.ok, full.reason], [false, "limit"]);
+      assertEquals((await add(9102, "1 hour")).ok, true, "the limit is per member");
+      const list = await one(db, `select public.uhm_ai_remind_list(${CHAT}, 9101)`);
+      assertEquals(list.map((r: any) => r.body), ["کار 1", "کار 2", "کار 3", "کار 4", "کار 5"]);
+      assertEquals(await one(db, `select public.uhm_ai_remind_cancel(${CHAT}, 9101, $1)`, [list[0].id]), 1);
+      assertEquals(
+        await one(db, `select public.uhm_ai_remind_cancel(${CHAT}, 9102, $1)`, [list[1].id]),
+        0,
+        "not theirs",
+      );
+      assertEquals((await one(db, "select public.uhm_ai_chat_view()")).reminders, 5);
+
+      assertEquals(await one(db, "select public.uhm_ai_remind_due()"), false);
+      await db.exec(`update public.uhm_ai_reminders set due_at = now() - interval '1 minute' where body = 'کار 2'`);
+      assertEquals(await one(db, "select public.uhm_ai_remind_due()"), true);
+      assertEquals(await one(db, "select public.uhm_ai_has_work()"), true);
+      const got = await one(db, "select public.uhm_ai_remind_take(30)");
+      assertEquals(got.map((r: any) => [r.body, r.user_id, r.thread_id, r.message_id]), [["کار 2", 9101, 12, 4100]]);
+      assertEquals(await one(db, "select public.uhm_ai_remind_take(30)"), [], "once");
+      assertEquals(await one(db, `select public.uhm_ai_remind_cancel(${CHAT}, 9101, null)`), 3);
+
+      await one(db, "select public.uhm_ai_chat_settings_update(p_remind => false)");
+      assertEquals((await add(9101, "1 hour")).reason, "off");
+      await one(db, "select public.uhm_ai_chat_settings_update(p_remind => true)");
+      // old ones are cleaned up after 7 days
+      await db.exec("update public.uhm_ai_reminders set created_at = now() - interval '8 days', state = 'sent'");
+      await one(db, "select public.uhm_ai_maintain()");
+      assertEquals(await one(db, "select count(*)::int from public.uhm_ai_reminders"), 0);
+    });
+
+    await t.step("photos: the test account is scored but stays out of the rankings and league points", async () => {
+      const r = await take(db, 7999822666, 4300, "u-test", CHAT, true);
+      assert(r.ok, JSON.stringify(r));
+      await save(db, r.id, 99.9, scores(10));
+      const ranked = await one(
+        db,
+        `select count(*)::int from public.uhm_ai_photo_ranked(${CHAT}, null) where user_id = 7999822666`,
+      );
+      assertEquals(ranked, 0);
+      const people = await one(
+        db,
+        `select count(*)::int from public.uhm_ai_photo_people(${CHAT}, null) where user_id = 7999822666`,
+      );
+      assertEquals(people, 0);
+      assertEquals(await one(db, "select status from public.uhm_ai_photos where id = $1", [r.id]), "scored");
+    });
+
     await t.step("cleanup and grants", async () => {
       await db.exec("update public.uhm_ai_chat_log set created_at = now() - interval '3 days'");
       await one(db, "select public.uhm_ai_maintain()");
@@ -466,12 +590,25 @@ Deno.test({
         "uhm_ai_photo_week_claim()",
         "uhm_ai_offense_add(bigint,bigint,text,text,text,text,text,integer)",
         "uhm_ai_chat_view()",
+        "uhm_ai_memory_turn(bigint,bigint,text,integer,integer,boolean)",
+        "uhm_ai_memory_wipe()",
+        "uhm_ai_remind_add(bigint,bigint,bigint,text,text,timestamptz,bigint)",
+        "uhm_ai_remind_take(integer)",
       ];
       for (const f of fns) {
         assertEquals(await one(db, `select has_function_privilege('anon', 'public.${f}', 'execute')`), false, f);
         assertEquals(await one(db, `select has_function_privilege('service_role', 'public.${f}', 'execute')`), true, f);
       }
-      for (const tbl of ["uhm_ai_photos", "uhm_ai_offenses", "uhm_ai_chat_log", "uhm_ai_bot_messages"]) {
+      for (
+        const tbl of [
+          "uhm_ai_photos",
+          "uhm_ai_offenses",
+          "uhm_ai_chat_log",
+          "uhm_ai_bot_messages",
+          "uhm_ai_user_memory",
+          "uhm_ai_reminders",
+        ]
+      ) {
         assertEquals(await one(db, `select has_table_privilege('anon', 'public.${tbl}', 'select')`), false, tbl);
       }
     });

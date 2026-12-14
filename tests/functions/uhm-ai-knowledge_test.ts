@@ -439,6 +439,7 @@ Deno.test("learning job: only Q&A conversations reach the model, anonymous; inve
     embeddings: false,
     drafts: false,
     photo_week: false,
+    reminders: 0,
   });
   assertEquals(fetches(t).filter((e) => e.url.includes("api.groq.com")).length, 1, "the extraction prefers Groq");
   assertEquals(providerCalls(t).length, 1, "the judge is another provider");
@@ -727,6 +728,7 @@ Deno.test("cron: new and edited cards get their vectors in one batch; a failure 
     embeddings: true,
     drafts: false,
     photo_week: false,
+    reminders: 0,
   });
   assertEquals(req.requests.map((r: any) => r.content.parts[0].text), ["CM باز نمی‌شه — content manager", "صفحه سیاه"]);
   const set = rpcBodies(t, "kb_emb_set")[0];
