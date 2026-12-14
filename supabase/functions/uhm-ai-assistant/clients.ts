@@ -62,7 +62,25 @@ export async function sendGroup(body: Record<string, any>, keepMin: number) {
  * (uhm_ai_bot_messages). `user` = the member it answers.
  */
 export async function sendAssistant(body: Record<string, any>, keepMin: number, kind = "answer", user?: number) {
-  const sent = await sendGroup(body, keepMin);
+  return await postAssistant("sendMessage", body, keepMin, kind, user);
+}
+
+/** Never deleted by the clean-up (photo score cards, the photo of the week). */
+export const KEEP_FOREVER = 0;
+
+/**
+ * Like sendAssistant for any send method (sendPhoto …). keepMin = KEEP_FOREVER: the message is
+ * not queued for the clean-up at all.
+ */
+export async function postAssistant(
+  method: string,
+  body: Record<string, any>,
+  keepMin: number,
+  kind = "answer",
+  user?: number,
+) {
+  const sent = await tg(method, body);
+  if (keepMin > KEEP_FOREVER) await trackGroup(Number(body.chat_id), sent, keepMin);
   if (sent?.message_id && Number(body.chat_id) < 0) {
     await rpc("bot_msg_add", {
       p_chat: Number(body.chat_id),

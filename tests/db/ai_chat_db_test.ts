@@ -28,6 +28,7 @@ const MIGRATIONS = [
   /_uhm_ai_providers\.sql$/,
   /_uhm_ai_chat\.sql$/,
   /_uhm_ai_photo_admins\.sql$/,
+  /_uhm_ai_photo_archive\.sql$/,
 ].map(read);
 const CHAT = -1005551112222;
 const OTHER = -1005553334444;
@@ -128,6 +129,7 @@ Deno.test({
         keep: 15,
         mod: "on",
         photo: true,
+        photo_daily: 3,
       });
       assertEquals([v.offenses, v.photos, v.people], [[], [], 0]);
       assertEquals(await one(db, "select public.uhm_ai_mod_mode()"), "on");
@@ -245,64 +247,108 @@ Deno.test({
     });
 
     await t.step(
-      "photos: one a day (pending too), duplicates keep the earlier score, a dropped one frees the day",
+      "photos: three a day (pending too), duplicates keep the earlier score, a dropped one frees a slot",
       async () => {
         const a = await take(db, 701, 100, "u1");
-        assertEquals(a.ok, true);
-        const busy = await take(db, 701, 101, "u2");
-        assertEquals([busy.ok, busy.reason, busy.pending], [false, "daily", true]);
+        assertEquals([a.ok, a.left], [true, 2]);
+        const b = await take(db, 701, 101, "u2");
+        assertEquals([b.ok, b.left], [true, 1], "two photos sent together both pass");
+        const c = await take(db, 701, 102, "u3");
+        assertEquals([c.ok, c.left], [true, 0]);
+        const busy = await take(db, 701, 103, "u4");
+        assertEquals([busy.ok, busy.reason, busy.limit, busy.count, busy.pending], [false, "daily", 3, 3, true]);
         const s = await save(db, a.id, 72.5, scores(7.25));
-        assertEquals([s.week_rank, s.week_people, s.best, s.all_rank, s.count], [1, 1, true, 1, 1]);
-        const scored = await take(db, 701, 102, "u3");
-        assertEquals([scored.reason, Number(scored.total), scored.message_id, scored.pending], [
+        assertEquals(
+          [s.week_rank, s.week_photos, s.week_people, s.all_rank, s.all_photos, s.count, s.left, s.limit, s.extra],
+          [1, 1, 1, 1, 1, 1, 0, 3, false],
+        );
+        await save(db, b.id, 60, scores(6));
+        await save(db, c.id, 80, scores(8));
+        await one(db, "select public.uhm_ai_photo_media($1, '1/3.jpg', 900)", [c.id]);
+        const full = await take(db, 701, 104, "u5");
+        assertEquals([full.reason, Number(full.total), full.message_id, full.pending, full.count], [
           "daily",
-          72.5,
-          100,
+          80,
+          900,
           false,
-        ]);
-        const dup = await take(db, 702, 103, "u1");
+          3,
+        ], "the last photo of today, through the bot's card");
+        const dup = await take(db, 702, 105, "u1");
         assertEquals([dup.reason, Number(dup.total), dup.user_id, dup.message_id], ["dup", 72.5, 701, 100]);
-        assertEquals((await take(db, 702, 103, "u1", OTHER)).ok, true, "per group");
-        const b = await take(db, 703, 104, "u4");
-        await one(db, "select public.uhm_ai_photo_drop($1)", [b.id]);
-        assertEquals((await take(db, 703, 105, "u4")).ok, true, "free again");
+        assertEquals((await take(db, 702, 105, "u1", OTHER)).ok, true, "per group");
+        const d = await take(db, 703, 106, "u6");
+        await take(db, 703, 107, "u7");
+        await take(db, 703, 108, "u8");
+        assertEquals((await take(db, 703, 109, "u9")).reason, "daily");
+        await one(db, "select public.uhm_ai_photo_drop($1)", [d.id]);
+        assertEquals((await take(db, 703, 109, "u9")).ok, true, "free again");
         assertEquals(await save(db, a.id, 99, scores(9.9)), null, "saved once");
+        await one(db, "select public.uhm_ai_chat_settings_update(p_photo_daily => 1)");
+        assertEquals((await take(db, 704, 110, "v1")).left, 0, "the limit comes from the settings");
+        assertEquals((await take(db, 704, 111, "v2")).limit, 1);
+        await one(db, "select public.uhm_ai_chat_settings_update(p_photo_daily => 99)");
+        assertEquals((await one(db, "select public.uhm_ai_chat_view()")).settings.photo_daily, 20, "clamped 1–20");
+        await one(db, "select public.uhm_ai_chat_settings_update(p_photo_daily => 3)");
         await db.exec("update public.uhm_ai_settings set photo_mode = false");
-        assertEquals((await take(db, 704, 106, "u5")).reason, "off");
+        assertEquals((await take(db, 705, 112, "v3")).reason, "off");
         await db.exec("update public.uhm_ai_settings set photo_mode = true");
         const p = await one(db, "select to_jsonb(p) from public.uhm_ai_photos p where id = $1", [a.id]);
         assertEquals([Number(p.c_art), Number(p.total), p.status, p.judges], [7.3, 72.5, "scored", 2], "0.1 precision");
       },
     );
 
+    await t.step("the bot's copy and card: stored once, kept when only one is known, shown in the panel", async () => {
+      const r = await take(db, 710, 120, "m1");
+      await save(db, r.id, 70, scores(7));
+      await one(db, "select public.uhm_ai_photo_media($1, $2, null)", [r.id, "1001/1.jpg"]);
+      await one(db, "select public.uhm_ai_photo_media($1, null, 950)", [r.id]);
+      const g = await one(db, "select public.uhm_ai_photo_get($1)", [r.id]);
+      assertEquals([g.path, g.card_id, g.message_id, g.file_id, g.status], ["1001/1.jpg", 950, 120, "Fm1", "scored"]);
+      assertEquals(await one(db, "select public.uhm_ai_photo_get(-1)"), null);
+      const v = await one(db, "select public.uhm_ai_chat_view()");
+      const row = v.photos.find((x: any) => x.id === r.id);
+      assertEquals([row.card_id, row.saved], [950, true]);
+      // an admin pastes the link of the bot's card
+      const rm = await one(db, "select public.uhm_ai_photo_remove(p_chat => $1, p_message => 950)", [CHAT]);
+      assertEquals([rm.ok, rm.id, rm.card_id], [true, r.id, 950]);
+      assertEquals((await one(db, "select public.uhm_ai_photo_get($1)", [r.id])).status, "removed");
+    });
+
     await t.step(
-      "ranking: best photo per member; ties art → quality → realism → focus; removed entries gone",
+      "ranking: every photo is a row (a member can appear several times); ties art → quality → realism → focus",
       async () => {
         await db.exec(`delete from public.uhm_ai_photos where chat_id = ${CHAT}`);
         const add = async (user: number, msg: number, total: number, s: string, daysAgo = 0) => {
           const r = await take(db, user, msg, "x" + msg);
           await save(db, r.id, total, s);
           await db.exec(
-            `update public.uhm_ai_photos set day = day - ${daysAgo}, week_start = public.uhm_ai_week_of(day - ${daysAgo})
+            `update public.uhm_ai_photos set day = day - ${daysAgo}, week_start = public.uhm_ai_week_of(day - ${daysAgo}),
+                    card_id = ${msg + 1000}
            where id = ${r.id}`,
           );
           return r.id;
         };
-        await add(801, 1, 60, scores(6), 1);
+        await add(801, 1, 60, scores(6));
         const best801 = await add(801, 2, 70, scores(7));
         await add(802, 3, 70, scores(7, 7.5));
         await add(803, 4, 80, scores(8), 400);
+        await add(801, 5, 65, scores(6.5));
         const top = await one(db, "select public.uhm_ai_photo_top($1, 801)", [CHAT]);
-        assertEquals(top.week.map((x: any) => [x.rank, x.user_id]), [[1, 802], [2, 801]], "802 wins the tie on art");
-        assertEquals(top.week.find((x: any) => x.user_id === 801).id, best801, "only the best photo counts");
-        assertEquals(top.all.map((x: any) => x.user_id), [803, 802, 801]);
-        assertEquals([top.mine.count, top.mine.week_rank, top.mine.week_people, top.mine.all_rank, top.mine.today], [
-          2,
-          2,
-          2,
-          3,
-          true,
-        ]);
+        assertEquals(top.week.map((x: any) => [x.rank, x.user_id, Number(x.total)]), [
+          [1, 802, 70],
+          [2, 801, 70],
+          [3, 801, 65],
+          [4, 801, 60],
+        ], "802 wins the tie on art; all photos of 801 are listed");
+        assertEquals(top.week[1].id, best801);
+        assertEquals(top.week[0].card_id, 1003, "links can open the bot's card");
+        assertEquals([top.week_photos, top.week_people, top.limit], [4, 2, 3]);
+        assertEquals(top.all.map((x: any) => x.user_id), [803, 802, 801, 801, 801]);
+        assertEquals(
+          [top.mine.count, top.mine.week_rank, top.mine.week_count, top.mine.all_rank, top.mine.today, top.mine.limit],
+          [3, 2, 3, 3, 3, 3],
+        );
+        assertEquals(top.mine.best.card_id, 1002);
         const r = await one(db, "select public.uhm_ai_photo_remove(p_chat => $1, p_message => 3)", [CHAT]);
         assertEquals([r.ok, r.user_id], [true, 802]);
         assertEquals(
@@ -310,43 +356,52 @@ Deno.test({
           false,
         );
         const after = await one(db, "select public.uhm_ai_photo_top($1, null)", [CHAT]);
-        assertEquals(after.week.map((x: any) => x.user_id), [801]);
+        assertEquals(after.week.map((x: any) => x.user_id), [801, 801, 801]);
         assertEquals(after.mine, null);
-        assertEquals((await take(db, 802, 9, "x9")).ok, true, "a removed entry frees the day");
+        const people =
+          (await db.query<any>("select user_id, rn from public.uhm_ai_photo_people($1, null)", [CHAT])).rows;
+        assertEquals(people.map((x) => [Number(x.user_id), Number(x.rn)]), [[803, 1], [801, 2]], "best per member");
       },
     );
 
-    await t.step("bot admins: no daily limit (extra photos never take the day), duplicates still caught", async () => {
-      const first = await take(db, 750, 200, "a1");
-      assertEquals(first.ok, true);
-      await save(db, first.id, 61, scores(6.1));
-      assertEquals((await take(db, 750, 201, "a2")).reason, "daily", "without the flag: the usual limit");
-      const extra = await take(db, 750, 202, "a3", CHAT, true);
-      assertEquals(extra.ok, true);
-      await save(db, extra.id, 83, scores(8.3));
-      const third = await take(db, 750, 203, "a4", CHAT, true);
-      assertEquals(third.ok, true, "and another one");
-      await one(db, "select public.uhm_ai_photo_drop($1)", [third.id]);
-      assertEquals((await take(db, 750, 204, "a1", CHAT, true)).reason, "dup");
-      const top = await one(db, "select public.uhm_ai_photo_top($1, 750)", [CHAT]);
-      assertEquals([top.mine.count, Number(top.mine.best.total)], [2, 83], "the best one counts");
-      assertEquals(await one(db, "select count(*)::int from public.uhm_ai_photos where user_id = 750 and extra"), 1);
-    });
+    await t.step(
+      "bot admins: no daily limit (extra photos never take a slot), all listed, duplicates still caught",
+      async () => {
+        await db.exec(`delete from public.uhm_ai_photos where chat_id = ${CHAT}`);
+        for (let i = 0; i < 3; i++) await save(db, (await take(db, 750, 200 + i, "a" + i)).id, 50 + i, scores(5));
+        assertEquals((await take(db, 750, 203, "a3")).reason, "daily", "without the flag: the usual limit");
+        const ids: number[] = [];
+        for (let i = 0; i < 4; i++) {
+          const x = await take(db, 750, 210 + i, "b" + i, CHAT, true);
+          assertEquals([x.ok, x.left], [true, null]);
+          const s = await save(db, x.id, 80 + i, scores(8));
+          assertEquals([s.left, s.extra], [null, true]);
+          ids.push(x.id);
+        }
+        assertEquals((await take(db, 750, 220, "a1", CHAT, true)).reason, "dup");
+        const top = await one(db, "select public.uhm_ai_photo_top($1, 750)", [CHAT]);
+        assertEquals(top.week.length, 7, "all four photos of the admin are listed (+ the three normal ones)");
+        assertEquals([top.mine.count, Number(top.mine.best.total), top.mine.today], [7, 83, 3]);
+      },
+    );
 
-    await t.step("Friday night: the weekly top 3 get +10 / +6 / +3 league points, once", async () => {
+    await t.step("Friday night: three different members (best photo each) get +10 / +6 / +3, once", async () => {
       await db.exec(`delete from public.uhm_ai_photos where chat_id = ${CHAT}`);
-      for (const [user, total] of [[901, 81], [902, 74], [903, 70.1], [904, 60]] as const) {
-        const r = await take(db, user, user, "w" + user);
+      for (
+        const [user, msg, total] of [[901, 1, 81], [901, 2, 79], [902, 3, 74], [903, 4, 70.1], [904, 5, 60]] as const
+      ) {
+        const r = await take(db, user, msg, "w" + msg);
         await save(db, r.id, total, scores(total / 10));
+        if (msg === 1) await one(db, "select public.uhm_ai_photo_media($1, '1001/w1.jpg', 7001)", [r.id]);
       }
       assertEquals(await one(db, "select public.uhm_ai_photo_week_claim()"), [], "not due outside Friday night");
       await db.exec(`create or replace function public.uhm_ai_photo_week_due() returns boolean
         language sql as $$ select true $$`);
       const list = await one(db, "select public.uhm_ai_photo_week_claim()");
       const w = list.find((x: any) => x.chat_id === CHAT);
-      assertEquals(w.people, 4);
+      assertEquals([w.people, w.photos], [4, 5]);
       assertEquals(w.top.map((x: any) => [x.rank, x.user_id, x.points]), [[1, 901, 10], [2, 902, 6], [3, 903, 3]]);
-      assertEquals(w.top[0].file_id, "Fw901");
+      assertEquals([w.top[0].file_id, w.top[0].card_id, w.top[0].path], ["Fw1", 7001, "1001/w1.jpg"]);
       const ev = (await db.query<any>(
         "select user_id, points, game_kind, event_key from public.uhm_score_events order by points desc",
       )).rows;

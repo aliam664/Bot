@@ -3,11 +3,12 @@
 // (off / warn only / on), the photo contest on/off, today's numbers, the latest offences,
 // the latest scored photos (🗑 remove), and «🗑 حذف عکس با لینک» (paste a t.me/c/… link).
 // The «🔓 رفع سکوت» button the admins get in private ("ai:um:<chat>:<user>") is handled here too.
-import { answerCallback, rpc, tg } from "./clients.ts";
+import { answerCallback, rpc, tg, tgQuiet } from "./clients.ts";
 import { messageLink } from "./auto_signal.ts";
 import { textOf } from "./kb.ts";
 import { resetModCaches, unmuteMember } from "./moderation.ts";
 import { esc, faNum, tehranTime } from "./text.ts";
+import { PHOTO_BUCKET, signedUrl } from "./media.ts";
 
 const HTML = { parse_mode: "HTML", link_preview_options: { is_disabled: true } } as const;
 type Button = { text: string; callback_data: string };
@@ -46,6 +47,7 @@ const STEPS: Record<string, { field: string; param: string; step: number; min: n
   u: { field: "user_daily", param: "p_user_daily", step: 50, min: 0, max: 5000 },
   g: { field: "group_daily", param: "p_group_daily", step: 500, min: 0, max: 50000 },
   k: { field: "keep", param: "p_keep", step: 5, min: 1, max: 1440 },
+  p: { field: "photo_daily", param: "p_photo_daily", step: 1, min: 1, max: 20 },
 };
 
 export function chatView(v: any, note = "") {
@@ -72,7 +74,9 @@ ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها
 فقط وقتی کسی ربات رو صدا زده و حرفش به خود ربات توهینه (سیاست، فحش، محتوای جنسی، نفرت، تهدید، اسپم، اصرار به تقلب). فحش به بازی و ویندوز و شوخی عادی جرم نیست. بار اول تخلف سبک: تذکر؛ بعدش: ۳۰ ثانیه سکوت واقعی. ادمین‌ها هیچ‌وقت ساکت نمی‌شن.
 
 📸 <b>نمره‌ی عکس (از ۱۰۰):</b> ${s.photo ? "✅ روشن" : "⏸ خاموش"}
-عکس + تگ + «نمره بده»؛ هر نفر روزی یک عکس. جدول: /photos — جمعه شب سه نفر اول هفته +۱۰/+۶/+۳ امتیاز لیگ.
+عکس + تگ + «نمره بده»؛ هر نفر روزی ${
+    faNum(s.photo_daily || 3)
+  } عکس (ادمین‌ها بی‌محدودیت). ربات از هر عکس یه نسخه نگه می‌داره و کارت نمره (عکس + نمره) پاک نمی‌شه؛ اگه صاحبش عکس رو پاک کنه هم از جدول باز می‌شه. جدول: /photos (همه‌ی عکس‌ها) — جمعه شب سه نفر اول هفته (بهترین عکس هر نفر) +۱۰/+۶/+۳ امتیاز لیگ.
 
 📊 <b>امروز:</b> ${faNum(replies)} جواب گپ${routes.length ? ` (${routes.join(" · ")})` : ""} به ${
     faNum(v?.people || 0)
@@ -90,16 +94,17 @@ ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها
     photos.length
       ? `\n\n<b>آخرین عکس‌ها:</b>\n${
         photos.map((p, i) => {
-          const link = messageLink(Number(p.chat_id), Number(p.message_id));
+          const link = messageLink(Number(p.chat_id), Number(p.card_id || p.message_id));
           const name = esc(cut(p.name, 20));
           return `${faNum(i + 1)}. ${link ? `<a href="${link}">${name}</a>` : name} — ${
             faNum(Number(p.total).toFixed(1)).replace(".", "٫")
-          }`;
+          }${p.saved ? " 💾" : ""}`;
         }).join("\n")
       }`
       : ""
   }${note ? `\n\n${note}` : ""}`;
   const removeRow = photos.slice(0, 8).map((p, i) => b(`🗑 ${faNum(i + 1)}`, `ai:ch:rm:${p.id}`));
+  const showRow = photos.slice(0, 8).map((p, i) => b(`🖼 ${faNum(i + 1)}`, `ai:ch:v:${p.id}`));
   return {
     text,
     ...HTML,
@@ -109,6 +114,8 @@ ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها
       [b("➖", "ai:ch:u:-"), b(`هر نفر ${faNum(s.user_daily)}`, "ai:noop"), b("➕", "ai:ch:u:+")],
       [b("➖", "ai:ch:g:-"), b(`گروه ${faNum(s.group_daily)}`, "ai:noop"), b("➕", "ai:ch:g:+")],
       [b("➖", "ai:ch:k:-"), b(`پاک شدن ${faNum(s.keep)} د`, "ai:noop"), b("➕", "ai:ch:k:+")],
+      [b("➖", "ai:ch:p:-"), b(`📸 روزی ${faNum(s.photo_daily || 3)} عکس`, "ai:noop"), b("➕", "ai:ch:p:+")],
+      ...(showRow.length ? [showRow.slice(0, 4), showRow.slice(4)].filter((r) => r.length) : []),
       ...(removeRow.length ? [removeRow.slice(0, 4), removeRow.slice(4)].filter((r) => r.length) : []),
       [b("🗑 حذف عکس با لینک", "ai:ch:rl")],
       [b("🔄 بروزرسانی", "ai:ch"), b("« پنل", "ai:p")],
@@ -161,7 +168,8 @@ export async function chatCallback(q: any, parts: string[]) {
     }
     case "u":
     case "g":
-    case "k": {
+    case "k":
+    case "p": {
       const st = STEPS[action];
       const cur = Number((await view())?.settings?.[st.field] || 0);
       const next = Math.min(Math.max(cur + (arg === "-" ? -st.step : st.step), st.min), st.max);
@@ -171,8 +179,15 @@ export async function chatCallback(q: any, parts: string[]) {
     }
     case "rm": {
       const r = await rpc("photo_remove", { p_id: Number(arg) }).catch(() => null);
+      await dropCard(r);
       await answerCallback(q, r?.ok ? "حذف شد" : "پیدا نشد");
       return edit(chatView(await view(), removedNote(r)));
+    }
+    case "v": {
+      const p = await rpc("photo_get", { p_id: Number(arg) }).catch(() => null);
+      if (!p?.id) return answerCallback(q, "پیدا نشد");
+      await answerCallback(q);
+      return await showPhoto(msg.chat.id, p);
     }
     case "rl":
       await rpc("session_put", { p_user: q.from.id, p_state: "ch_photo", p_data: {} });
@@ -203,8 +218,27 @@ export async function chatSessionMessage(m: any, session: any): Promise<boolean>
   }
   await rpc("session_clear", { p_user: user }).catch(() => null);
   const r = await rpc("photo_remove", { p_chat: link.chat, p_message: link.message }).catch(() => null);
+  await dropCard(r);
   await reply(chatView(await rpc("chat_view"), removedNote(r)));
   return true;
+}
+
+/** A removed entry: the bot's score card goes too (its analysis reply stays as plain text). */
+async function dropCard(r: any) {
+  if (r?.ok && r.card_id) await tgQuiet("deleteMessage", { chat_id: Number(r.chat_id), message_id: Number(r.card_id) });
+}
+
+/** 🖼: the photo itself in the admin's chat (Telegram's copy, else the bot's stored copy). */
+async function showPhoto(to: number, p: any) {
+  const link = messageLink(Number(p.chat_id), Number(p.card_id || p.message_id));
+  const caption = `📸 ${esc(cut(p.name, 30))} — <b>${faNum(Number(p.total ?? 0).toFixed(1)).replace(".", "٫")}</b>${
+    p.status === "removed" ? " (حذف‌شده)" : ""
+  }${link ? `\n${link}` : ""}`;
+  const send = (photo: string) => tgQuiet("sendPhoto", { chat_id: to, photo, caption, ...HTML });
+  if (p.file_id && (await send(p.file_id))) return;
+  const url = p.path ? await signedUrl(p.path, PHOTO_BUCKET) : null;
+  if (url && (await send(url))) return;
+  await tg("sendMessage", { chat_id: to, text: "⚠️ این عکس دیگه در دسترس نیست (نسخه‌ای ازش ذخیره نشده بود).", ...HTML });
 }
 
 /** «🔓 رفع سکوت» under the admins' notice: "ai:um:<chat>:<user>". */

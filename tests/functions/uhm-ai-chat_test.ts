@@ -390,17 +390,37 @@ const judge = (base: number[], extra: Record<string, unknown> = {}) =>
 const A = [7.2, 6.0, 6.8, 7.0, 7.4, 6.5, 7.0, 6.1, 6.6, 7.3];
 const B = [7.0, 6.3, 6.5, 6.9, 7.1, 6.6, 6.8, 6.0, 6.4, 7.6];
 
-Deno.test("photo: tag + «نمره بده» → two judges averaged, the code sums, rank + tips + one-a-day reservation", async () => {
+const storage = (log: string[] = []) => (_body: unknown, url: URL) => {
+  log.push(url.pathname);
+  return url.pathname.includes("/object/sign/")
+    ? { __status: 200, __body: { signedURL: "/object/sign/uhm-ai-photos/x.jpg?token=t" } }
+    : { __status: 200, __body: { Key: "uhm-ai-photos/x.jpg" } };
+};
+const cleanupCalls = (t: TraceEntry[]) => fetches(t).filter((e) => e.url.includes("/rpc/uhm_cleanup_")).length;
+
+Deno.test("photo: tag + «نمره بده» → two judges averaged, the code sums, a kept card with the photo + analysis", async () => {
   const providers: string[] = [];
+  const update: any = photoMsg("@UHM009_BOT نمره بده");
   const t = await run({
-    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    request: { headers: hook, body: update },
     db: {
-      "rpc:uhm_ai_photo_take": { ok: true, id: 5 },
+      "rpc:uhm_ai_photo_take": { ok: true, id: 5, left: 2 },
       "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees],
-      "rpc:uhm_ai_photo_save": { week_rank: 2, week_people: 7, best: true, all_rank: 4, count: 3 },
+      "rpc:uhm_ai_photo_save": {
+        week_rank: 2,
+        week_photos: 7,
+        week_people: 4,
+        all_rank: 4,
+        all_photos: 20,
+        count: 3,
+        left: 2,
+        limit: 3,
+        extra: false,
+      },
     },
-    tg: photoFile,
+    tg: { ...photoFile, sendPhoto: { message_id: 6100, date: NOW, chat: { id: GROUP } } },
     http: {
+      "proj.supabase.co": storage(),
       "generativelanguage.googleapis.com": (body: any) => {
         providers.push("gemini");
         assert(!JSON.stringify(body).includes("نمره بده"), "the caption is never shown to the judges");
@@ -420,12 +440,65 @@ Deno.test("photo: tag + «نمره بده» → two judges averaged, the code su
   assertEquals(KEYS.map((k) => save.p_scores[k]), expected);
   assertEquals(save.p_total, Math.round(expected.reduce((s, x) => s + x, 0) * 10) / 10);
   assertEquals(save.p_judges, 2);
-  const sent = groupSends(t)[0];
-  assert(sent.text.includes("از ۱۰۰"), sent.text);
-  assert(sent.text.includes("رتبه‌ی هفته: ۲ از ۷"));
-  assert(sent.text.includes("🎨 هنر و خلاقیت"));
-  assert(sent.text.includes("نکته‌های اسِتو کورسا"));
-  assertEquals(rpcBodies(t, "bot_msg_add")[0].p_kind, "photo", "a reply to the score is a chat turn");
+  // the bot's own copy of the photo
+  const upload = fetches(t).find((e) => e.url.includes("/storage/v1/object/uhm-ai-photos/"));
+  assertEquals(upload.url, "https://proj.supabase.co/storage/v1/object/uhm-ai-photos/1001234567890/5.jpg");
+  assertEquals(upload.headers["x-upsert"], "true");
+  // the score card: the photo again + the scores, a reply to the member's photo
+  const card = tgCalls(t, "sendPhoto")[0];
+  assertEquals([card.chat_id, card.photo, card.reply_parameters.message_id], [GROUP, "BIG", update.message.message_id]);
+  assert(card.caption.includes("از ۱۰۰") && card.caption.includes("رتبه‌ی هفته: ۲ از ۷ عکس"), card.caption);
+  assert(card.caption.includes("🎨 هنر") && card.caption.includes("امروز ۲ عکس دیگه"), card.caption);
+  assert([...card.caption.replace(/<[^>]+>/g, "")].length <= 1024);
+  // the full analysis answers the card
+  const detail = groupSends(t)[0];
+  assert(detail.text.includes("🎨 هنر و خلاقیت") && detail.text.includes("نکته‌های اسِتو کورسا"), detail.text);
+  assertEquals(detail.reply_parameters.message_id, 6100);
+  assertEquals(rpcBodies(t, "photo_media")[0], { p_id: 5, p_path: "1001234567890/5.jpg", p_card: 6100 });
+  assertEquals(cleanupCalls(t), 0, "score messages are never deleted");
+  assertEquals(rpcBodies(t, "bot_msg_add").map((b) => b.p_kind), ["photo", "photo"], "replies start a chat turn");
+});
+
+Deno.test("photo: Telegram refuses the file again → the card uses the stored copy; no storage → the text", async () => {
+  const paths: string[] = [];
+  let n = 0;
+  const base = {
+    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    db: {
+      "rpc:uhm_ai_photo_take": { ok: true, id: 9, left: 0 },
+      "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees],
+      "rpc:uhm_ai_photo_save": { week_rank: 1, week_photos: 1, left: 0, limit: 3 },
+    },
+    http: {
+      "generativelanguage.googleapis.com": judge(A),
+      "api.groq.com": judge(B),
+    },
+  };
+  const refuse = (body: any) =>
+    String(body.photo).startsWith("http")
+      ? { message_id: 7000 + ++n, date: NOW, chat: { id: GROUP } }
+      : { __status: 400, __body: { ok: false, description: "Bad Request: wrong file" } };
+  const t = await run({
+    ...base,
+    tg: { ...photoFile, sendPhoto: refuse },
+    http: { ...base.http, "proj.supabase.co": storage(paths) },
+  });
+  const cards = tgCalls(t, "sendPhoto");
+  assertEquals(cards.length, 2);
+  assert(cards[1].photo.startsWith("https://proj.supabase.co/storage/v1/object/sign/uhm-ai-photos/"), cards[1].photo);
+  assert(paths.includes("/storage/v1/object/sign/uhm-ai-photos/1001234567890/9.jpg"));
+  assert(cards[1].caption.includes("سهم امروزت تموم شد"));
+  assertEquals(rpcBodies(t, "photo_media")[0], { p_id: 9, p_path: "1001234567890/9.jpg", p_card: 7001 });
+
+  const none = await run({
+    ...base,
+    tg: { ...photoFile, sendPhoto: { __status: 400, __body: { ok: false, description: "Bad Request" } } },
+    http: { ...base.http, "proj.supabase.co": { __status: 500, __body: {} } },
+  });
+  const text = groupSends(none)[0].text;
+  assert(text.includes("از ۱۰۰") && text.includes("🎨 هنر و خلاقیت"), text);
+  assertEquals(rpcBodies(none, "photo_media")[0], { p_id: 9, p_path: null, p_card: null });
+  assertEquals(cleanupCalls(none), 0);
 });
 
 const geminiSeesFlash = { key_id: 1, provider: "gemini", model: "gemini-2.5-flash", secret: FAKE.gemini };
@@ -443,6 +516,7 @@ Deno.test("photo: judges disagree by more than 1.5 on a criterion → a third ju
     },
     tg: photoFile,
     http: {
+      "proj.supabase.co": storage(),
       "generativelanguage.googleapis.com": () => (n++, n === 1 ? judge(A) : judge([8.0, ...A.slice(1)])),
       "api.groq.com": () => judge(far),
     },
@@ -452,13 +526,14 @@ Deno.test("photo: judges disagree by more than 1.5 on a criterion → a third ju
   assertEquals(save.p_scores.art, 8.0, "median of 7.2, 9.5, 8.0");
 });
 
-Deno.test("photo: one a day, duplicates keep the earlier score, not a showcase → the right path", async () => {
+Deno.test("photo: three a day, duplicates keep the earlier score, not a showcase → the right path", async () => {
   const daily = await run({
     request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
-    db: { "rpc:uhm_ai_photo_take": { ok: false, reason: "daily", total: 71.4, message_id: 650 } },
+    db: { "rpc:uhm_ai_photo_take": { ok: false, reason: "daily", limit: 3, count: 3, total: 71.4, message_id: 650 } },
   });
   const d = groupSends(daily)[0].text;
-  assert(d.includes("روزی فقط یک عکس") && d.includes("۷۱٫۴") && d.includes("t.me/c/1234567890/650"), d);
+  assert(d.includes("روزی ۳ عکس") && d.includes("۷۱٫۴") && d.includes("t.me/c/1234567890/650"), d);
+  assertEquals(cleanupCalls(daily), 1, "the short notices still go away");
   assertEquals(rpcBodies(daily, "candidates").length, 0);
 
   const dup = await run({
@@ -512,21 +587,34 @@ Deno.test("photo: /photos shows the weekly and all-time top 10 with links and my
     request: { headers: hook, body: groupMsg("/photos") },
     db: {
       "rpc:uhm_ai_photo_top": {
-        week: [{ rank: 1, name: "Reza", message_id: 640, total: 81.3 }, {
-          rank: 2,
-          name: "Ali",
-          message_id: 650,
-          total: 74,
-        }],
+        week: [
+          { rank: 1, name: "Reza", message_id: 640, card_id: 641, total: 81.3 },
+          { rank: 2, name: "Ali", message_id: 650, total: 74 },
+          { rank: 3, name: "Reza", message_id: 655, card_id: 656, total: 73 },
+        ],
+        week_photos: 12,
+        week_people: 5,
         all: [{ rank: 1, name: "Sara", message_id: 100, total: 88.8 }],
-        mine: { count: 3, best: { total: 74 }, week_rank: 2, week_people: 9, all_rank: 5, today: true },
+        limit: 3,
+        mine: {
+          count: 3,
+          best: { total: 74, message_id: 650 },
+          week_rank: 2,
+          week_photos: 12,
+          all_rank: 5,
+          today: 2,
+          limit: 3,
+        },
       },
     },
   });
   const text = groupSends(t)[0].text;
-  assert(text.includes('🥇 <a href="https://t.me/c/1234567890/640">Reza</a> — <b>۸۱٫۳</b>'), text);
-  assert(text.includes("🌟 <b>همه‌ی دوران</b>") && text.includes("Sara"));
-  assert(text.includes("رتبه‌ی هفته ۲ از ۹"));
+  assert(text.includes('🥇 <a href="https://t.me/c/1234567890/641">Reza</a> — <b>۸۱٫۳</b>'), text);
+  assert(text.includes('🥉 <a href="https://t.me/c/1234567890/656">Reza</a>'), "every photo is a row");
+  assert(text.includes('🥈 <a href="https://t.me/c/1234567890/650">Ali</a>'), "no card → the original");
+  assert(text.includes("۱۲ عکس از ۵ نفر") && text.includes("🌟 <b>همه‌ی دوران</b>") && text.includes("Sara"));
+  assert(text.includes("بهترین رتبه‌ی هفته ۲ از ۱۲") && text.includes("امروز ۲ از ۳ عکس"), text);
+  assert(text.includes("روزی ۳ عکس"));
   assertEquals(rpcBodies(t, "photo_top")[0], { p_chat: GROUP, p_user: 501 });
 });
 
@@ -539,8 +627,9 @@ Deno.test("photo: Friday night the cron posts the photo of the week with the lea
         chat_id: GROUP,
         week: "2026-12-05",
         people: 9,
+        photos: 21,
         top: [
-          { rank: 1, name: "Reza", message_id: 640, file_id: "F1", total: 81.3, points: 10 },
+          { rank: 1, name: "Reza", message_id: 640, card_id: 641, file_id: "F1", total: 81.3, points: 10 },
           { rank: 2, name: "Ali", message_id: 650, file_id: "F2", total: 74, points: 6 },
           { rank: 3, name: "Sara", message_id: 660, file_id: "F3", total: 70.1, points: 3 },
         ],
@@ -551,15 +640,72 @@ Deno.test("photo: Friday night the cron posts the photo of the week with the lea
   const p = tgCalls(t, "sendPhoto")[0];
   assertEquals(p.photo, "F1");
   assert(p.caption.includes("عکس برتر هفته") && p.caption.includes("<b>+۱۰</b>") && p.caption.includes("<b>+۳</b>"));
+  assert(p.caption.includes("t.me/c/1234567890/641") && p.caption.includes("۲۱ عکس"), p.caption);
+  assertEquals(cleanupCalls(t), 0, "the photo of the week stays");
+});
+
+Deno.test("photo: the photo of the week falls back to the stored copy when the file id is gone", async () => {
+  const t = await run({
+    request: { headers: job, body: {} },
+    db: {
+      "rpc:uhm_ai_photo_week_due": true,
+      "rpc:uhm_ai_photo_week_claim": [{
+        chat_id: GROUP,
+        people: 1,
+        photos: 1,
+        top: [{
+          rank: 1,
+          name: "Reza",
+          message_id: 640,
+          file_id: "GONE",
+          path: "1001234567890/5.jpg",
+          total: 80,
+          points: 10,
+        }],
+      }],
+    },
+    tg: {
+      sendPhoto: (body: any) =>
+        body.photo === "GONE"
+          ? { __status: 400, __body: { ok: false, description: "Bad Request: wrong file identifier" } }
+          : { message_id: 7100, date: NOW, chat: { id: GROUP } },
+    },
+    http: { "proj.supabase.co": storage() },
+  });
+  const sent = tgCalls(t, "sendPhoto");
+  assertEquals(sent.length, 2);
+  assert(sent[1].photo.includes("/object/sign/uhm-ai-photos/"), sent[1].photo);
+  assertEquals(groupSends(t).length, 0);
 });
 
 // ─── panel ───────────────────────────────────────────────────────────────────────────
 const VIEW = {
-  settings: { enabled: true, chat: "on", user_daily: 200, group_daily: 2000, keep: 15, mod: "on", photo: true },
+  settings: {
+    enabled: true,
+    chat: "on",
+    user_daily: 200,
+    group_daily: 2000,
+    keep: 15,
+    mod: "on",
+    photo: true,
+    photo_daily: 3,
+  },
   today: { chat_chat: 40, chat_ac: 5, mod_mute: 2, photo_scored: 3 },
   people: 12,
   offenses: [{ at: "2026-12-05T09:00:00Z", name: "Bad", level: "medium", reason: "فحش", action: "mute" }],
-  photos: [{ id: 5, at: "2026-12-05T09:00:00Z", name: "Reza", total: 81.3, chat_id: GROUP, message_id: 640 }],
+  photos: [
+    {
+      id: 5,
+      at: "2026-12-05T09:00:00Z",
+      name: "Reza",
+      total: 81.3,
+      chat_id: GROUP,
+      message_id: 640,
+      card_id: 641,
+      saved: true,
+    },
+    { id: 4, at: "2026-12-05T08:00:00Z", name: "Ali", total: 70, chat_id: GROUP, message_id: 630, saved: false },
+  ],
 };
 
 Deno.test("panel: «💬 گپ، رفتار و عکس» shows the numbers and changes settings", async () => {
@@ -571,8 +717,25 @@ Deno.test("panel: «💬 گپ، رفتار و عکس» shows the numbers and cha
   const view = tgCalls(t, "editMessageText")[0];
   assert(view.text.includes("گپ، رفتار و عکس") && view.text.includes("۴۵ جواب گپ"), view.text);
   assert(view.text.includes("سکوت ۲") && view.text.includes("Reza"));
+  assert(view.text.includes('<a href="https://t.me/c/1234567890/641">Reza</a> — ۸۱٫۳ 💾'), "links open the bot's card");
+  assert(
+    view.text.includes('<a href="https://t.me/c/1234567890/630">Ali</a> — ۷۰٫۰') && !view.text.includes("۷۰٫۰ 💾"),
+  );
+  assert(view.text.includes("روزی ۳ عکس (ادمین‌ها بی‌محدودیت)"), view.text);
   const buttons = view.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
-  for (const d of ["ai:ch:c", "ai:ch:f", "ai:ch:m", "ai:ch:u:+", "ai:ch:rm:5", "ai:ch:rl"]) {
+  for (
+    const d of [
+      "ai:ch:c",
+      "ai:ch:f",
+      "ai:ch:m",
+      "ai:ch:u:+",
+      "ai:ch:p:+",
+      "ai:ch:p:-",
+      "ai:ch:v:5",
+      "ai:ch:rm:5",
+      "ai:ch:rl",
+    ]
+  ) {
     assert(buttons.includes(d), d);
   }
 
@@ -586,11 +749,20 @@ Deno.test("panel: «💬 گپ، رفتار و عکس» shows the numbers and cha
     db: { "rpc:uhm_ai_chat_view": VIEW },
   });
   assertEquals(rpcBodies(u, "chat_settings_update")[0], { p_user_daily: 250 });
+  const p = await run({
+    request: { headers: hook, body: callback("ai:ch:p:+", admin) },
+    db: { "rpc:uhm_ai_chat_view": VIEW },
+  });
+  assertEquals(rpcBodies(p, "chat_settings_update")[0], { p_photo_daily: 4 });
   const rm = await run({
     request: { headers: hook, body: callback("ai:ch:rm:5", admin) },
-    db: { "rpc:uhm_ai_chat_view": VIEW, "rpc:uhm_ai_photo_remove": { ok: true, name: "Reza", total: 81.3 } },
+    db: {
+      "rpc:uhm_ai_chat_view": VIEW,
+      "rpc:uhm_ai_photo_remove": { ok: true, name: "Reza", total: 81.3, chat_id: GROUP, card_id: 641 },
+    },
   });
   assertEquals(rpcBodies(rm, "photo_remove")[0], { p_id: 5 });
+  assertEquals(tgCalls(rm, "deleteMessage")[0], { chat_id: GROUP, message_id: 641 }, "the score card goes too");
   assert(tgCalls(rm, "editMessageText")[0].text.includes("از جدول حذف شد"));
 
   const main = await run({
@@ -599,6 +771,41 @@ Deno.test("panel: «💬 گپ، رفتار و عکس» shows the numbers and cha
   });
   const all = tgCalls(main, "editMessageText")[0].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
   assert(all.includes("ai:ch"), "entry in the main panel");
+});
+
+Deno.test("panel: 🖼 shows the photo — Telegram's copy, else the stored copy", async () => {
+  const admin = { chat: privateChat(ADMIN), from: user(ADMIN) };
+  const photo = { id: 5, chat_id: GROUP, name: "Reza", message_id: 640, card_id: 641, total: 81.3, status: "scored" };
+  const t = await run({
+    request: { headers: hook, body: callback("ai:ch:v:5", admin) },
+    db: { "rpc:uhm_ai_photo_get": { ...photo, file_id: "F1", path: "1001234567890/5.jpg" } },
+  });
+  assertEquals(rpcBodies(t, "photo_get")[0], { p_id: 5 });
+  const sent = tgCalls(t, "sendPhoto")[0];
+  assertEquals([sent.chat_id, sent.photo], [ADMIN, "F1"]);
+  assert(sent.caption.includes("Reza") && sent.caption.includes("t.me/c/1234567890/641"), sent.caption);
+
+  const stored = await run({
+    request: { headers: hook, body: callback("ai:ch:v:5", admin) },
+    db: { "rpc:uhm_ai_photo_get": { ...photo, file_id: "GONE", path: "1001234567890/5.jpg" } },
+    tg: {
+      sendPhoto: (body: any) =>
+        body.photo === "GONE"
+          ? { __status: 400, __body: { ok: false, description: "Bad Request" } }
+          : { message_id: 1 },
+    },
+    http: { "proj.supabase.co": storage() },
+  });
+  const tries = tgCalls(stored, "sendPhoto");
+  assertEquals(tries.length, 2);
+  assert(tries[1].photo.includes("/object/sign/uhm-ai-photos/"));
+
+  const lost = await run({
+    request: { headers: hook, body: callback("ai:ch:v:5", admin) },
+    db: { "rpc:uhm_ai_photo_get": { ...photo, file_id: "GONE", path: null } },
+    tg: { sendPhoto: { __status: 400, __body: { ok: false, description: "Bad Request" } } },
+  });
+  assert(tgCalls(lost, "sendMessage")[0].text.includes("دیگه در دسترس نیست"));
 });
 
 Deno.test("panel: remove a photo by pasting its link", async () => {

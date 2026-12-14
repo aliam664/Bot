@@ -174,6 +174,28 @@ Deno.test("photo: tips come from the cards for the weakest criteria; ranking tex
   assert(w.includes("&lt;b&gt;") && w.includes("t.me/c/1234567890/5") && w.includes("+۱۰"));
 });
 
+Deno.test("photo: the score card caption fits Telegram's 1024 characters; admins see no daily room", () => {
+  const a = photo.parseJudge(judgeJson([7.2, 6.0, 6.8, 7.0, 7.4, 6.5, 7.0, 6.1, 6.6, 7.3]))!;
+  const f = photo.combine([a]);
+  const long = { ...a, strengths: ["نور خیلی قشنگ <و> واقعی ".repeat(80)], flaws: ["نویز ".repeat(300)] };
+  const saved = { week_rank: 3, week_photos: 14, all_rank: 9, left: 1, limit: 3 };
+  const card = photo.cardCaption("Reza & Co", f, long, saved);
+  assert([...card.replace(/<[^>]+>/g, "")].length <= photo.CAPTION_MAX, String(card.length));
+  assert(card.includes("Reza &amp; Co") && card.includes("رتبه‌ی هفته: ۳ از ۱۴ عکس · رتبه‌ی کل: ۹"), card);
+  assert(card.includes("🎨 هنر <b>۷٫۲</b>") && card.includes("🎬 حس <b>۷٫۳</b>"), card);
+  assert(card.includes("امروز ۱ عکس دیگه"));
+  const short = photo.cardCaption("Ali", f, { ...a, strengths: ["ترکیب خوب"] }, {
+    week_rank: 1,
+    week_photos: 1,
+    left: null,
+    extra: true,
+  });
+  assert(!short.includes("امروز") && short.includes("✅"), short);
+  const detail = photo.detailText(f, long, ["نکته <۱>"]);
+  assert(detail.includes("نکته &lt;۱&gt;") && detail.includes("🎨 هنر و خلاقیت"), detail);
+  assertEquals(photo.photoPath(-1001234567890, 5, "png"), "1001234567890/5.png");
+});
+
 // ─── automatic answers ───────────────────────────────────────────────────────────────
 Deno.test("auto: useless replies of others do not silence the bot; real answers do", () => {
   for (

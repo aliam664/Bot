@@ -12,19 +12,23 @@
 //   4. anti-cheat: the caption is never shown to the judges and text inside the image is
 //      ignored; the same Telegram file scored before gets the earlier score; admins can
 //      remove an entry (/ai → 💬 گپ، رفتار و عکس).
-//   5. one scored photo per member per day (Tehran); ranking: /photos or «🏆 برترین عکس‌ها»
-//      (weekly top 10, all-time top 10, "my photos"; each member's best photo counts; ties:
-//      art → quality → realism → focus). Friday night the weekly top 3 get +10 / +6 / +3
-//      league points (job.ts → runPhotoWeek).
+//   5. photo_daily (3) scored photos per member per day (Tehran; bot admins unlimited).
+//      The bot keeps its own copy: the bytes go to the private bucket «uhm-ai-photos» and the
+//      score is posted as a card WITH the photo (+ the full analysis as a reply), never
+//      deleted — so the photo stays visible even when the member deletes the original.
+//   6. ranking: /photos or «🏆 برترین عکس‌ها» — weekly top 10 and all-time top 10 photos (every
+//      photo is a row; links open the bot's card), "my photos"; ties: art → quality → realism
+//      → focus. Friday night three different members (their best photo of the week) get
+//      +10 / +6 / +3 league points (job.ts → runPhotoWeek).
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
-import { rpc, sendAssistant, sendGroup, tg, tgQuiet, trackGroup } from "./clients.ts";
+import { KEEP_FOREVER, postAssistant, rpc, sendAssistant, tgQuiet } from "./clients.ts";
 import { BOT_ID, isAdminUser } from "./config.ts";
 import { helpersOf } from "./auto.ts";
 import { answerPhoto } from "./group.ts";
 import { type Photo, photoOf } from "./kb.ts";
-import { downloadFile } from "./media.ts";
+import { downloadFile, imageType, PHOTO_BUCKET, signedUrl, uploadObject } from "./media.ts";
 import { punish } from "./moderation.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import type { RichMessage } from "./providers.ts";
@@ -302,11 +306,70 @@ export function tipsFor(scores: Record<Key, number>, max = 2): string[] {
 }
 
 export interface Saved {
+  /** Rank of this photo among the photos of the league week / of all time. */
   week_rank?: number | null;
+  week_photos?: number | null;
   week_people?: number | null;
-  best?: boolean;
   all_rank?: number | null;
+  all_photos?: number | null;
   count?: number | null;
+  /** Photos the member may still send today (null: a bot admin, no limit). */
+  left?: number | null;
+  limit?: number | null;
+  extra?: boolean;
+}
+
+const rankLine = (saved: Saved | null) =>
+  saved?.week_rank
+    ? `🏆 رتبه‌ی هفته: ${faNum(saved.week_rank)} از ${faNum(saved.week_photos || saved.week_rank)} عکس${
+      saved.all_rank ? ` · رتبه‌ی کل: ${faNum(saved.all_rank)}` : ""
+    }\n`
+    : "";
+
+const roomLine = (saved: Saved | null) =>
+  saved?.left === null || saved?.left === undefined
+    ? ""
+    : saved.left > 0
+    ? `📸 امروز ${faNum(saved.left)} عکس دیگه می‌تونی بفرستی`
+    : "📸 سهم امروزت تموم شد؛ فردا منتظرتم";
+
+/** Short criterion names for the card («هنر», «کیفیت», …). */
+const SHORT = (c: { fa: string }) => c.fa.split(" ")[0];
+/** What Telegram counts in a caption (tags removed, entities decoded). */
+const visibleLength = (html: string) =>
+  [...html.replace(/<[^>]+>/g, "").replace(/&(?:lt|gt|amp|quot|#39);/g, "_")].length;
+export const CAPTION_MAX = 1024;
+const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+/** The caption of the score card (the photo itself + the scores; at most 1024 characters). */
+export function cardCaption(name: string, f: Final, ref: Judge, saved: Saved | null): string {
+  const cells = CRITERIA.map((c) => `${c.icon} ${SHORT(c)} <b>${fmt(f.scores[c.key])}</b>`);
+  const grid: string[] = [];
+  for (let i = 0; i < cells.length; i += 2) grid.push(cells.slice(i, i + 2).join(" · "));
+  const head = `📸 <b>نمره‌ی عکس ${esc(name)}: ${fmt(f.total)} از ۱۰۰</b>\n${rankLine(saved)}━━━━━━━━━━━━━━\n` +
+    grid.join("\n");
+  const room = roomLine(saved);
+  const foot = `\n\n📝 تحلیل کامل و نکته‌ها 👇${room ? `\n${room}` : ""} · جدول: /photos`;
+  for (const n of [160, 90, 0]) {
+    const good = n && ref.strengths.length ? `\n\n✅ ${esc(cut(ref.strengths.join("؛ "), n))}` : "";
+    const bad = n && ref.flaws.length ? `\n⚠️ ${esc(cut(ref.flaws.join("؛ "), n))}` : "";
+    const text = head + good + bad + foot;
+    if (visibleLength(text) <= CAPTION_MAX) return text;
+  }
+  return head;
+}
+
+/** The full analysis, sent as a reply to the card. */
+export function detailText(f: Final, ref: Judge, tips: string[]): string {
+  const lines = CRITERIA.map((c) => {
+    const why = ref.reasons[c.key];
+    return `${c.icon} ${c.fa}: <b>${fmt(f.scores[c.key])}</b>${why ? ` — ${esc(why)}` : ""}`;
+  });
+  return `📝 <b>تحلیل داورها</b>\n━━━━━━━━━━━━━━\n${lines.join("\n")}` +
+    (ref.strengths.length ? `\n\n✅ <b>نقاط قوت:</b> ${esc(ref.strengths.join("؛ "))}` : "") +
+    (ref.flaws.length ? `\n⚠️ <b>جای بهتر شدن:</b> ${esc(ref.flaws.join("؛ "))}` : "") +
+    (tips.length ? `\n\n💡 <b>نکته‌های اسِتو کورسا:</b>\n${tips.map((t) => `• ${esc(t)}`).join("\n")}` : "") +
+    `\n\n👨‍⚖️ ${faNum(f.judges)} داور هوش مصنوعی`;
 }
 
 export function scoreText(name: string, f: Final, ref: Judge, saved: Saved | null, tips: string[]): string {
@@ -314,16 +377,13 @@ export function scoreText(name: string, f: Final, ref: Judge, saved: Saved | nul
     const why = ref.reasons[c.key];
     return `${c.icon} ${c.fa}: <b>${fmt(f.scores[c.key])}</b>${why ? ` — ${esc(why)}` : ""}`;
   });
-  const rank = saved?.week_rank
-    ? `🏆 رتبه‌ی هفته: ${faNum(saved.week_rank)} از ${faNum(saved.week_people || saved.week_rank)}${
-      saved.best === false ? " (با بهترین عکس هفته‌ت)" : ""
-    }\n`
-    : "";
+  const rank = rankLine(saved);
+  const room = roomLine(saved);
   return `📸 <b>نمره‌ی عکس ${esc(name)}: ${fmt(f.total)} از ۱۰۰</b>\n${rank}━━━━━━━━━━━━━━\n${lines.join("\n")}\n` +
     (ref.strengths.length ? `\n✅ <b>نقاط قوت:</b> ${esc(ref.strengths.join("؛ "))}` : "") +
     (ref.flaws.length ? `\n⚠️ <b>جای بهتر شدن:</b> ${esc(ref.flaws.join("؛ "))}` : "") +
     (tips.length ? `\n\n💡 <b>نکته‌های اسِتو کورسا:</b>\n${tips.map((t) => `• ${esc(t)}`).join("\n")}` : "") +
-    `\n\n👨‍⚖️ ${faNum(f.judges)} داور هوش مصنوعی · روزی یک عکس · جدول: /photos`;
+    `\n\n👨‍⚖️ ${faNum(f.judges)} داور هوش مصنوعی${room ? ` · ${room}` : ""} · جدول: /photos`;
 }
 
 // ─── the flow ────────────────────────────────────────────────────────────────────────
@@ -360,8 +420,9 @@ const typing = (m: any) =>
   });
 
 export const UNRELATED_JOKE = "🙂 این که عکس بازی نیست! برای نمره یه عکس از اسِتو کورسا (یا یه بازی دیگه) بفرست 📸";
-/** Score messages stay longer than chat replies. */
-export const SCORE_KEEP_MIN = 180;
+
+/** Where the bot keeps its copy of a photo: "<group>/<photo id>.<ext>". */
+export const photoPath = (chat: number, id: number, ext: string) => `${Math.abs(chat)}/${id}.${ext}`;
 
 const linkTo = (chat: number, message: unknown) => messageLink(chat, Number(message));
 
@@ -390,12 +451,13 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
         );
       }
       case "daily": {
-        if (take.pending) return say("⏳ عکس امروزت در حال داوریه؛ یه کم صبر کن 🙂");
+        const limit = Number(take.limit) || 3;
+        if (take.pending) return say("⏳ یکی از عکس‌های امروزت هنوز در حال داوریه؛ یه کم صبر کن 🙂");
         const link = linkTo(chat, take.message_id);
         return say(
-          `📸 هر نفر روزی فقط یک عکس برای نمره می‌تونه بفرسته${
-            take.total !== null && take.total !== undefined ? `؛ عکس امروزت ${fmtPoints(take.total)} گرفت` : ""
-          }. فردا منتظر عکس بعدیتم 🙂${link ? `\n${link}` : ""}`,
+          `📸 هر نفر روزی ${faNum(limit)} عکس برای نمره می‌تونه بفرسته و سهم امروزت تموم شد${
+            take.total !== null && take.total !== undefined ? ` (آخریش ${fmtPoints(take.total)} گرفت)` : ""
+          }. فردا منتظر عکس‌های بعدیتم 🙂${link ? `\n${link}` : ""}`,
         );
       }
       case "group":
@@ -442,6 +504,10 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
     const c = await judge(url, { avoid: [judges[0].model, judges[1].model].filter(Boolean) });
     if (c?.kind === "showcase") judges.push(c);
   }
+  // The bot's own copy (the bytes are already here): uploaded while the scores are saved.
+  const { ext, type } = imageType(f.path);
+  const path = photoPath(chat, id, ext);
+  const stored = uploadObject(PHOTO_BUCKET, path, f.bytes, type);
   const final = combine(judges);
   const ref = judges[0];
   const tips = tipsFor(final.scores);
@@ -459,21 +525,68 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
       each: judges.map((j) => j.scores),
     },
   }).catch(() => null);
-  await sendAssistant(
-    replyBody(m, scoreText(playerName(m.from), final, ref, saved, tips), { parse_mode: "HTML" }),
-    SCORE_KEEP_MIN,
-    "photo",
-    m.from.id,
-  ).catch(() => null);
+  const kept = await stored;
+  const card = await postCard(
+    m,
+    t.photo.file_id,
+    kept ? path : null,
+    cardCaption(playerName(m.from), final, ref, saved),
+  );
+  if (card?.message_id) {
+    await sendAssistant(
+      {
+        ...replyBody(m, detailText(final, ref, tips), { parse_mode: "HTML" }),
+        reply_parameters: { message_id: card.message_id, allow_sending_without_reply: true },
+      },
+      KEEP_FOREVER,
+      "photo",
+      m.from.id,
+    ).catch(() => null);
+  } else {
+    // the photo could not be posted again: the whole score as text (kept as well)
+    await sendAssistant(
+      replyBody(m, scoreText(playerName(m.from), final, ref, saved, tips), { parse_mode: "HTML" }),
+      KEEP_FOREVER,
+      "photo",
+      m.from.id,
+    ).catch(() => null);
+  }
+  await rpc("photo_media", { p_id: id, p_path: kept ? path : null, p_card: card?.message_id ?? null })
+    .catch(() => null);
+}
+
+/**
+ * Posts the score card: the photo again (the bot's own message, never deleted) with the
+ * scores as caption, replying to the member's photo. Falls back to the stored copy when
+ * Telegram no longer has the file. Null when neither works.
+ */
+async function postCard(m: any, fileId: string, path: string | null, caption: string): Promise<any> {
+  const body = (photo: string) => ({
+    chat_id: m.chat.id,
+    photo,
+    caption,
+    parse_mode: "HTML",
+    reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+    ...(m.is_topic_message && m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}),
+  });
+  const post = (photo: string) =>
+    postAssistant("sendPhoto", body(photo), KEEP_FOREVER, "photo", m.from.id).catch(() => null);
+  const sent = await post(fileId);
+  if (sent?.message_id || !path) return sent;
+  const url = await signedUrl(path, PHOTO_BUCKET);
+  return url ? await post(url) : null;
 }
 
 // ─── ranking ─────────────────────────────────────────────────────────────────────────
 const MEDALS = ["🥇", "🥈", "🥉"];
 const rankMark = (r: number) => MEDALS[r - 1] || `${faNum(r)}.`;
 
+/** The bot's card when there is one (it holds the photo), else the member's message. */
+const entryLink = (chat: number, x: any) => linkTo(chat, x?.card_id || x?.message_id);
+
 export function boardText(chat: number, v: any): string {
   const row = (x: any) => {
-    const link = linkTo(chat, x.message_id);
+    const link = entryLink(chat, x);
     const name = esc(String(x.name || "بازیکن").slice(0, 30));
     return `${rankMark(Number(x.rank))} ${link ? `<a href="${link}">${name}</a>` : name} — <b>${
       fmtPoints(x.total)
@@ -481,18 +594,30 @@ export function boardText(chat: number, v: any): string {
   };
   const week: any[] = v?.week || [], all: any[] = v?.all || [];
   const mine = v?.mine;
+  const limit = Number(v?.limit || mine?.limit) || 3;
+  const bestLink = mine?.best ? entryLink(chat, mine.best) : null;
+  const best = mine?.best ? fmtPoints(mine.best.total) : "";
   const mineLine = !mine
     ? ""
     : Number(mine.count || 0) === 0
     ? "\n\n👤 هنوز عکسی برای نمره نفرستادی."
-    : `\n\n👤 <b>عکس‌های تو:</b> ${faNum(mine.count)} عکس · بهترین ${fmtPoints(mine.best?.total)}${
-      mine.week_rank ? ` · رتبه‌ی هفته ${faNum(mine.week_rank)} از ${faNum(mine.week_people)}` : ""
-    }${mine.all_rank ? ` · رتبه‌ی کل ${faNum(mine.all_rank)}` : ""}${mine.today ? "\n✅ عکس امروزت رو فرستادی." : ""}`;
+    : `\n\n👤 <b>عکس‌های تو:</b> ${faNum(mine.count)} عکس · بهترین ${
+      bestLink ? `<a href="${bestLink}">${best}</a>` : best
+    }${
+      mine.week_rank
+        ? ` · بهترین رتبه‌ی هفته ${faNum(mine.week_rank)} از ${faNum(mine.week_photos || mine.week_rank)}`
+        : ""
+    }${mine.all_rank ? ` · رتبه‌ی کل ${faNum(mine.all_rank)}` : ""}\n📸 امروز ${faNum(Number(mine.today) || 0)} از ${
+      faNum(limit)
+    } عکس`;
+  const weekHead = v?.week_photos ? ` — ${faNum(v.week_photos)} عکس از ${faNum(v.week_people || 1)} نفر` : "";
   return `🏆 <b>برترین عکس‌های گروه</b>\n━━━━━━━━━━━━━━\n` +
-    `📅 <b>این هفته</b> (شنبه تا جمعه):\n${week.length ? week.map(row).join("\n") : "هنوز عکسی ثبت نشده."}\n\n` +
+    `📅 <b>این هفته</b> (شنبه تا جمعه)${weekHead}:\n${
+      week.length ? week.map(row).join("\n") : "هنوز عکسی ثبت نشده."
+    }\n\n` +
     `🌟 <b>همه‌ی دوران</b>:\n${all.length ? all.map(row).join("\n") : "—"}` + mineLine +
-    `\n\n📸 شرکت: عکست رو با تگ @${BOT_USERNAME} و «نمره بده» بفرست (روزی یک عکس). ` +
-    `جمعه شب سه نفر اول هفته +۱۰، +۶ و +۳ امتیاز لیگ می‌گیرن.`;
+    `\n\n📸 شرکت: عکست رو با تگ @${BOT_USERNAME} و «نمره بده» بفرست (روزی ${faNum(limit)} عکس). ` +
+    `روی هر اسم بزنی خود عکس باز می‌شه. جمعه شب سه نفر اول هفته (بهترین عکس هر نفر) +۱۰، +۶ و +۳ امتیاز لیگ می‌گیرن.`;
 }
 
 export async function photoBoard(m: any) {
@@ -517,7 +642,7 @@ export async function photoBoard(m: any) {
 export function weekText(chat: number, w: any): string {
   const top: any[] = w?.top || [];
   const lines = top.map((x) => {
-    const link = linkTo(chat, x.message_id);
+    const link = entryLink(chat, x);
     const name = esc(String(x.name || "بازیکن").slice(0, 30));
     return `${rankMark(Number(x.rank))} ${link ? `<a href="${link}">${name}</a>` : name} — ${fmtPoints(x.total)} · ` +
       `<b>+${faNum(x.points)}</b> امتیاز لیگ`;
@@ -526,9 +651,9 @@ export function weekText(chat: number, w: any): string {
     top[0] ? `: ${esc(String(top[0].name || "بازیکن"))} با ${fmtPoints(top[0].total)}` : ""
   }\n` +
     `━━━━━━━━━━━━━━\n${lines.join("\n")}\n\n` +
-    `👏 ${
-      faNum(w?.people || top.length)
-    } نفر این هفته عکس فرستادن. هفته‌ی بعد نوبت توئه: عکست رو با تگ @${BOT_USERNAME} و «نمره بده» بفرست 📸`;
+    `👏 ${faNum(w?.people || top.length)} نفر${
+      w?.photos ? ` با ${faNum(w.photos)} عکس` : ""
+    } این هفته شرکت کردن. هفته‌ی بعد نوبت توئه: عکست رو با تگ @${BOT_USERNAME} و «نمره بده» بفرست 📸`;
 }
 
 export async function runPhotoWeek(): Promise<number> {
@@ -538,20 +663,20 @@ export async function runPhotoWeek(): Promise<number> {
     const chat = Number(w.chat_id);
     const caption = weekText(chat, w);
     const top = (w.top || [])[0];
-    let msg: any = null;
-    if (top?.file_id) {
-      msg = await tg("sendPhoto", { chat_id: chat, photo: top.file_id, caption, parse_mode: "HTML" }).catch(() => null);
+    const post = (photo: string) =>
+      postAssistant("sendPhoto", { chat_id: chat, photo, caption, parse_mode: "HTML" }, KEEP_FOREVER, "board")
+        .catch(() => null);
+    let msg: any = top?.file_id ? await post(top.file_id) : null;
+    if (!msg && top?.path) {
+      const url = await signedUrl(top.path, PHOTO_BUCKET);
+      if (url) msg = await post(url);
     }
     if (!msg) {
-      msg = await sendGroup({
-        chat_id: chat,
-        text: caption,
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-      }, 24 * 60)
-        .catch(() => null);
-    } else {
-      await trackGroup(chat, msg, 24 * 60).catch(() => null);
+      msg = await sendAssistant(
+        { chat_id: chat, text: caption, parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+        KEEP_FOREVER,
+        "board",
+      ).catch(() => null);
     }
     if (msg) sent++;
   }
