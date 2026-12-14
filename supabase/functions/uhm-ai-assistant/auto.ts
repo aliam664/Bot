@@ -37,6 +37,7 @@ import {
   SEM_STRONG,
   takeRefs,
   topicOf,
+  worthUnanswered,
 } from "./kb.ts";
 import { meaningSearch, wordSearch } from "./kb_find.ts";
 import { voteCard } from "./kb_group.ts";
@@ -297,7 +298,7 @@ export const PHOTO_PROBLEM =
 /** A real question nobody could answer → the admins' «❓ بی‌جواب‌ها». */
 async function noteUnanswered(it: Item, question: string) {
   const q = question.trim();
-  if (q.length < 10 || kbWords(q).length < 3 || !askSignal(String(it.body || "") || q)) return;
+  if (q.length < 10 || !worthUnanswered(q) || !askSignal(String(it.body || "") || q)) return;
   const hash = await sha256Hex(`unanswered|${normalizeQuestion(q)}`);
   await rpc("kb_unanswered_add", { p_hash: hash, p_question: q.slice(0, 500), p_chat: it.chat_id }).catch(() => null);
 }
@@ -524,7 +525,7 @@ export async function autoFeedback(q: any) {
   await answerCallback(q, up ? "عالی، خوشحالم که حل شد 🙌" : "ممنون که گفتی؛ به ادمین خبر دادم 🙏");
   if (r.card) await voteCard(Number(r.card), q.from?.id, up ? 1 : -1);
   if (!r.notify) return;
-  if (r.body) {
+  if (r.body && worthUnanswered(String(r.body))) {
     const hash = await sha256Hex(`unanswered|${normalizeQuestion(r.body)}`);
     await rpc("kb_unanswered_add", { p_hash: hash, p_question: String(r.body).slice(0, 500), p_chat: r.chat_id })
       .catch(() => null);

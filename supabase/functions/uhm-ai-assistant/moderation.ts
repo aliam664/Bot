@@ -34,6 +34,25 @@ export const IGNORE_SEC = 30;
 /** Slack for clocks when the mute is verified. */
 const VERIFY_SLACK_SEC = 90;
 
+/**
+ * Very vulgar words (insults to someone's family, sexual swearing) — a backstop: when the AI
+ * call fails on them (seen live: «کص ننت» got no answer, no label) or labels them "none".
+ * A word on its own («کس» = anyone) never counts, only the swearing forms.
+ */
+const B = "(?<![\\u0621-\\u064A\\u067E-\\u06D3])";
+const E = "(?![\\u0621-\\u064A\\u067E-\\u06D3])";
+export const RUDE = new RegExp(
+  [
+    `${B}(?:کص|کس|کث)\\s*(?:ننت|ننه|ننتو|مادرت|خواهرت|عمت|خارت|ناموست|کش|خل|مغز)${E}`,
+    `${B}ک\\s*کش${E}`,
+    `${B}(?:مادر|ننه|خواهر)\\s*(?:جنده|قحبه|سگ)${E}`,
+    `${B}(?:جنده|قحبه|کیر|کیرم|کیری|کونی|کونده|حرومزاده|حرام\\s*زاده|حرومی|گاییدم|بگامت|میگامت|جاکش|دیوث|پفیوز)${E}`,
+    `\\b(?:kos\\s*nanat|kir(?:am|i)?|jende|koni|madar\\s*jende|jakesh)\\b`,
+  ].join("|"),
+  "iu",
+);
+export const isRude = (t: string) => RUDE.test(String(t || ""));
+
 export const LEVELS: ModLevel[] = ["none", "mild", "medium", "severe"];
 export const asLevel = (v: unknown): ModLevel => (LEVELS.includes(v as ModLevel) ? (v as ModLevel) : "none");
 

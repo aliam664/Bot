@@ -1,7 +1,8 @@
 // Admin panel «💬 گپ، رفتار و عکس» ("ai:ch…" buttons, the "ch_photo" private-chat session):
 // chat on/off and its hidden daily caps, how long chat replies stay, behaviour rules
 // (off / warn only / on), the photo contest on/off, today's numbers, the latest offences,
-// the latest scored photos (🗑 remove), and «🗑 حذف عکس با لینک» (paste a t.me/c/… link).
+// the latest scored photos (🗑 remove), and «🗑 حذف عکس با لینک» (paste a t.me/c/… link);
+// long-term memory on/off + «🧹 پاک کردن همه‌ی حافظه‌ها» (asks once more), reminders on/off.
 // The «🔓 رفع سکوت» button the admins get in private ("ai:um:<chat>:<user>") is handled here too.
 import { answerCallback, rpc, tg, tgQuiet } from "./clients.ts";
 import { messageLink } from "./auto_signal.ts";
@@ -78,9 +79,16 @@ ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها
     faNum(s.photo_daily || 3)
   } عکس (ادمین‌ها بی‌محدودیت). ربات از هر عکس یه نسخه نگه می‌داره و کارت نمره (عکس + نمره) پاک نمی‌شه؛ اگه صاحبش عکس رو پاک کنه هم از جدول باز می‌شه. جدول: /photos (همه‌ی عکس‌ها) — جمعه شب سه نفر اول هفته (بهترین عکس هر نفر) +۱۰/+۶/+۳ امتیاز لیگ.
 
+🧠 <b>حافظه‌ی بلندمدت:</b> ${s.memory === false ? "⏸ خاموش" : "✅ روشن"} · ${faNum(v?.memories || 0)} نفر
+نکته‌های ماندگار هر نفر، لقبش و سبک چتش (بدون رمز، شماره و موضوع‌های حساس)؛ هر کس با «چی ازم یادته؟» می‌بینه و با «فراموشم کن» پاکش می‌کنه.
+⏰ <b>یادآوری:</b> ${s.remind === false ? "⏸ خاموش" : "✅ روشن"} · ${faNum(v?.reminders || 0)} در انتظار
+«ساعت ۱۰ یادم بنداز …» → سر وقت تو گروه تگش می‌کنه (هر نفر حداکثر ۵ تا، تا ۳۱ روز جلوتر).
+
 📊 <b>امروز:</b> ${faNum(replies)} جواب گپ${routes.length ? ` (${routes.join(" · ")})` : ""} به ${
     faNum(v?.people || 0)
   } نفر · ${faNum(n("photo_scored"))} عکس نمره گرفت${mods.length ? `\n🛡 ${mods.join(" · ")}` : ""}${
+    acts(t) ? `\n🎮 کارها: ${acts(t)}` : ""
+  }${
     offenses.length
       ? `\n\n<b>آخرین تخلف‌ها:</b>\n${
         offenses.map((o) =>
@@ -111,16 +119,35 @@ ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها
     reply_markup: kb([
       [b(`💬 گپ: ${s.chat === "on" ? "✅" : "⏸"}`, "ai:ch:c"), b(`📸 نمره‌ی عکس: ${s.photo ? "✅" : "⏸"}`, "ai:ch:f")],
       [b(`🛡 رفتار: ${MOD_LABEL[s.mod]?.split(" (")[0] || s.mod}`, "ai:ch:m")],
+      [
+        b(`🧠 حافظه: ${s.memory === false ? "⏸" : "✅"}`, "ai:ch:mem"),
+        b(`⏰ یادآوری: ${s.remind === false ? "⏸" : "✅"}`, "ai:ch:rem"),
+      ],
       [b("➖", "ai:ch:u:-"), b(`هر نفر ${faNum(s.user_daily)}`, "ai:noop"), b("➕", "ai:ch:u:+")],
       [b("➖", "ai:ch:g:-"), b(`گروه ${faNum(s.group_daily)}`, "ai:noop"), b("➕", "ai:ch:g:+")],
       [b("➖", "ai:ch:k:-"), b(`پاک شدن ${faNum(s.keep)} د`, "ai:noop"), b("➕", "ai:ch:k:+")],
       [b("➖", "ai:ch:p:-"), b(`📸 روزی ${faNum(s.photo_daily || 3)} عکس`, "ai:noop"), b("➕", "ai:ch:p:+")],
       ...(showRow.length ? [showRow.slice(0, 4), showRow.slice(4)].filter((r) => r.length) : []),
       ...(removeRow.length ? [removeRow.slice(0, 4), removeRow.slice(4)].filter((r) => r.length) : []),
-      [b("🗑 حذف عکس با لینک", "ai:ch:rl")],
+      [b("🗑 حذف عکس با لینک", "ai:ch:rl"), b("🧹 پاک کردن حافظه‌ها", "ai:ch:wipe")],
       [b("🔄 بروزرسانی", "ai:ch"), b("« پنل", "ai:p")],
     ]),
   };
+}
+
+/** Actions of today ("act_<kind>" counters): "🎮 بازی ۳ · 📊 جدول ۲ · ⏰ یادآوری ۱". */
+const ACT_LABEL: Record<string, string> = {
+  game: "شروع بازی",
+  show: "نمایش جدول",
+  remind: "یادآوری",
+  reminders: "فهرست یادآوری",
+  cancel_reminders: "لغو یادآوری",
+  remember: "یادت باشه",
+  nick: "لقب",
+};
+function acts(t: Record<string, number>): string {
+  return Object.keys(ACT_LABEL).filter((k) => Number(t[`act_${k}`]) > 0)
+    .map((k) => `${ACT_LABEL[k]} ${faNum(t[`act_${k}`])}`).join(" · ");
 }
 
 /** "https://t.me/c/5905317184/10433" → {chat: -1005905317184, message: 10433}. */
@@ -188,6 +215,31 @@ export async function chatCallback(q: any, parts: string[]) {
       if (!p?.id) return answerCallback(q, "پیدا نشد");
       await answerCallback(q);
       return await showPhoto(msg.chat.id, p);
+    }
+    case "mem": {
+      const cur = (await view())?.settings?.memory !== false;
+      await rpc("chat_settings_update", { p_memory: !cur });
+      await answerCallback(q, cur ? "حافظه خاموش شد" : "حافظه روشن شد");
+      return edit(chatView(await view()));
+    }
+    case "rem": {
+      const cur = (await view())?.settings?.remind !== false;
+      await rpc("chat_settings_update", { p_remind: !cur });
+      await answerCallback(q, cur ? "یادآوری خاموش شد" : "یادآوری روشن شد");
+      return edit(chatView(await view()));
+    }
+    case "wipe": {
+      if (arg !== "ok") {
+        await answerCallback(q);
+        return edit({
+          text: "🧹 <b>همه‌ی حافظه‌های بلندمدت پاک بشه؟</b>\nنکته‌ها، لقب‌ها و سبک چت همه‌ی اعضا پاک می‌شه و برنمی‌گرده.",
+          ...HTML,
+          reply_markup: kb([[b("✅ آره، پاک کن", "ai:ch:wipe:ok"), b("✖️ نه", "ai:ch")]]),
+        });
+      }
+      const n = Number(await rpc("memory_wipe").catch(() => 0)) || 0;
+      await answerCallback(q, "پاک شد");
+      return edit(chatView(await view(), `🧹 حافظه‌ی ${faNum(n)} نفر پاک شد.`));
     }
     case "rl":
       await rpc("session_put", { p_user: q.from.id, p_state: "ch_photo", p_data: {} });
