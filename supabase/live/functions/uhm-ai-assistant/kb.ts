@@ -52,6 +52,23 @@ export function kbWords(text: string, max = 14): string[] {
   return out;
 }
 
+/** A photo's description the bot adds to a question («(عکس: …)»). */
+const PHOTO_NOTE = /\((?:عکس|تصویر)\s*:[^)]*\)?/gu;
+/** Not a question to teach: greetings, insults, thanks. */
+const NOT_A_QUESTION =
+  /(?:^|[^\u0621-\u064A\u067E-\u06D3])(?:احمق|خنگ|اسکل|بیشعور|بی\s*شعور|نفهم|کص|کیر|جنده|پلشت|سلام|درود|مرسی|ممنون|خوبی|چطوری)(?:$|[^\u0621-\u064A\u067E-\u06D3])/u;
+
+/**
+ * Worth the admins' «❓ بی‌جواب‌ها»? A real question of at least 3 meaningful words — not a
+ * greeting, an insult, «اینو بخون» or just the description of a photo (seen live in the list).
+ */
+export function worthUnanswered(q: string): boolean {
+  const rest = String(q || "").replace(PHOTO_NOTE, " ").replace(/\s+/g, " ").trim();
+  if (rest.length < 8 || kbWords(rest).length < 3) return false;
+  if (NOT_A_QUESTION.test(rest) && kbWords(rest).length < 6) return false;
+  return true;
+}
+
 /** Normalised word string stored with a card (searchable). */
 export const termsOf = (...parts: string[]) => kbWords(parts.join(" "), 60).join(" ");
 

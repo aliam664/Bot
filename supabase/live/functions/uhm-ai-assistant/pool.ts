@@ -21,7 +21,7 @@ import {
 import { cleanAnswer, esc, keyHint, redact } from "./text.ts";
 
 export type AskResult =
-  | { ok: true; text: string; provider: ProviderId; model: string; tokens: number }
+  | { ok: true; text: string; provider: ProviderId; model: string; tokens: number; key_id?: number }
   | { ok: false; exhausted: boolean };
 
 export interface CompleteOptions {
@@ -38,6 +38,10 @@ export interface CompleteOptions {
   avoid?: string[];
   /** The messages hold an image: only vision-capable models. */
   vision?: boolean;
+  /** Keys tried only after all others (a second judge on another key = another quota). */
+  avoidKeys?: number[];
+  /** Models never tried (e.g. slow thinking models for a chat turn that must be quick). */
+  skip?: RegExp;
 }
 
 interface Candidate {
@@ -101,8 +105,12 @@ export async function complete(messages: RichMessage[], o: CompleteOptions = ANS
     ? ((await rpc("candidates", { p_limit: 12, p_models: VISION_MODELS })
       .catch(() => rpc("candidates", { p_limit: 12 }))) || [])
       .filter((c: Candidate) => canSee(c.provider, c.model))
-    : (await rpc("candidates", { p_limit: o.prefer || o.avoid ? 12 : o.attempts + 2 })) || [];
-  const list = orderCandidates(found, o.prefer, o.avoid);
+    : (await rpc("candidates", { p_limit: o.prefer || o.avoid || o.skip || o.avoidKeys ? 12 : o.attempts + 2 })) || [];
+  const avoidKeys = new Set(o.avoidKeys || []);
+  const list = orderCandidates(found.filter((c) => !o.skip?.test(c.model)), o.prefer, o.avoid)
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => Number(avoidKeys.has(a.c.key_id)) - Number(avoidKeys.has(b.c.key_id)) || a.i - b.i)
+    .map((x) => x.c);
   let tried = 0;
   for (const c of list) {
     if (tried >= o.attempts || Date.now() > deadline) break;
@@ -117,7 +125,7 @@ export async function complete(messages: RichMessage[], o: CompleteOptions = ANS
     const text = !r.ok ? "" : o.raw ? r.text.trim() : cleanAnswer(r.text, MAX_ANSWER_CHARS);
     if (r.ok && text) {
       await record(c, "ok");
-      return { ok: true, text, provider: c.provider, model: c.model, tokens: r.tokens || 0 };
+      return { ok: true, text, provider: c.provider, model: c.model, tokens: r.tokens || 0, key_id: c.key_id };
     }
     const v = r.ok
       ? {

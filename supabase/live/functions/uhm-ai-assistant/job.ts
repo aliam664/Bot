@@ -7,6 +7,7 @@
 //     (auto_learn.ts), after the response.
 //   • Friday from 21:00 (Tehran) → the photo of the week + the top 3 (+10 / +6 / +3 league
 //     points) in each group (photo_score.ts).
+//   • due reminders («ساعت ۱۰ یادم بنداز …», actions.ts) → the member is tagged in the group.
 // Cron job uhm-ai-auto-tick ({"auto":true}, every 10 s when uhm_ai_auto_due()):
 //   • automatic answers in the knowledge-base group (auto.ts), after the response.
 // {"trial":true}: the automatic answers tried on the group's history (auto_trial.ts).
@@ -14,7 +15,8 @@ import { runAuto } from "./auto.ts";
 import { runLearn } from "./auto_learn.ts";
 import { runTrial } from "./auto_trial.ts";
 import { background } from "./background.ts";
-import { rpc, sendGroup } from "./clients.ts";
+import { rpc, sendAssistant, sendGroup } from "./clients.ts";
+import { reminderText } from "./actions.ts";
 import { runKnowledge } from "./kb_learn.ts";
 import { embedPendingCards } from "./embed.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
@@ -34,6 +36,7 @@ export async function runJob() {
   const vectors = await rpc("kb_emb_due").catch(() => false);
   const drafts = await rpc("learn_due").catch(() => false);
   const week = await rpc("photo_week_due").catch(() => false);
+  const reminders = await runReminders();
   if (drafts) await background(() => runLearn());
   if (week) await background(() => runPhotoWeek());
   if (learn || vectors) {
@@ -43,7 +46,7 @@ export async function runJob() {
       if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
     });
   }
-  return { ...waiting, knowledge, embeddings: !!vectors, drafts: !!drafts, photo_week: !!week };
+  return { ...waiting, knowledge, embeddings: !!vectors, drafts: !!drafts, photo_week: !!week, reminders };
 }
 
 export async function runAutoJob() {
@@ -57,6 +60,37 @@ export async function runTrialJob(body: any) {
   const ai = Math.min(Math.max(Number(body?.ai ?? 20) || 0, 0), 40);
   await background(() => runTrial({ hours, ai }));
   return { trial: true, hours, ai };
+}
+
+/** How long a reminder stays in the group (minutes). */
+export const REMIND_KEEP_MIN = 120;
+
+/** Due reminders: the member is tagged (a reply to it is a chat turn). Each goes out once. */
+export async function runReminders(): Promise<number> {
+  const due = await rpc("remind_due").catch(() => false);
+  if (!due) return 0;
+  const items: any[] = (await rpc("remind_take", { p_limit: 30 }).catch(() => [])) || [];
+  let sent = 0;
+  for (const r of items) {
+    const ok = await sendAssistant(
+      {
+        chat_id: Number(r.chat_id),
+        text: reminderText(r),
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        ...(r.message_id
+          ? { reply_parameters: { message_id: Number(r.message_id), allow_sending_without_reply: true } }
+          : {}),
+        ...(r.thread_id ? { message_thread_id: Number(r.thread_id) } : {}),
+      },
+      REMIND_KEEP_MIN,
+      "remind",
+      Number(r.user_id),
+    ).catch(() => null);
+    if (ok) sent++;
+  }
+  if (sent) await rpc("note", { p_what: "remind_sent" }).catch(() => null);
+  return sent;
 }
 
 async function notifyWaiting() {

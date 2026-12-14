@@ -10,7 +10,8 @@
 //     the cron job — see auto.ts)
 //   • chat (chat.ts): a tag of @UHM009_BOT or a reply to any message of the assistant —
 //     friendly replies, bot guide, Assetto Corsa cards, behaviour rules (moderation.ts)
-//   • photo contest (photo_score.ts): photo + tag / reply + «نمره بده»; /photos = ranking
+//   • photo contest (photo_score.ts): photo + tag / reply + «نمره بده» (or a tag + «نمره بده»
+//     as a reply to the member's own photo); /photos = ranking
 // Replies to messages that are not the assistant's (game messages) keep the old question
 // flow (chat_push answers null for them, and when chat is switched off).
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
@@ -24,7 +25,7 @@ import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
 import { autoFeedback } from "./auto.ts";
 import { checkLog, isLogFile } from "./log_check.ts";
 import { chatTrigger, runChat } from "./chat.ts";
-import { isPhotosCommand, photoBoard, scorePhoto, scoreTrigger } from "./photo_score.ts";
+import { isPhotosCommand, photoBoard, scorePhoto, scoreReplyTrigger, scoreTrigger } from "./photo_score.ts";
 
 export { background };
 
@@ -77,6 +78,11 @@ export async function handleUpdate(u: any): Promise<boolean> {
     const st = scoreTrigger(m);
     if (st) {
       await background(() => scorePhoto(m, st));
+      return true;
+    }
+    const rt = scoreReplyTrigger(m);
+    if (rt) {
+      await background(() => scorePhoto(rt.msg, rt.trigger));
       return true;
     }
     const ct = chatTrigger(m);
