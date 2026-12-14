@@ -104,6 +104,12 @@ Deno.test("photo: trigger needs a photo, a tag / reply to the bot and a scoring 
   assert(photo.scoreTrigger(msg({ photo: p, caption: "@UHM009_BOT چطوره؟" })));
   assert(photo.scoreTrigger(msg({ photo: p, caption: "امتیاز بده", reply_to_message: { from: { id: BOT } } })));
   assertEquals(photo.scoreTrigger(msg({ photo: p, caption: "@UHM009_BOT این ارور چیه" })), null);
+  // seen live: «نظر بده و امتیاز» was not a score request
+  assert(photo.scoreTrigger(msg({ photo: p, caption: "@UHM009_BOTنظر بده و امتیاز" })));
+  assert(photo.scoreTrigger(msg({ photo: p, caption: "@UHM009_BOT نظرت؟" })));
+  assert(photo.scoreTrigger(msg({ photo: p, caption: "@UHM009_BOT امتیاز؟" })));
+  // …but a question about the games' points is not
+  assertEquals(photo.scoreTrigger(msg({ photo: p, caption: "@UHM009_BOT امتیاز دوز چنده؟" })), null);
   assertEquals(photo.scoreTrigger(msg({ photo: p, caption: "نمره بده" })), null, "no tag");
   assertEquals(photo.scoreTrigger(msg({ text: "@UHM009_BOT نمره بده" })), null, "no photo");
   assert(photo.isPhotosCommand(msg({ text: "/photos" })));

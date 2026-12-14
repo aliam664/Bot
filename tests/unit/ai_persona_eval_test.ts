@@ -27,7 +27,15 @@ interface Case {
 }
 
 const j = (reply: string, route = "chat", mod = "none", extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ reply, route, cards: [], mod, why: mod === "none" ? "" : "دلیل", ...extra });
+  JSON.stringify({
+    reply,
+    route,
+    cards: [],
+    mod,
+    cat: mod === "none" ? "" : "insult",
+    why: mod === "none" ? "" : "دلیل",
+    ...extra,
+  });
 
 const AI_TALK = /هوش\s*مصنوعی|مدل\s*زبانی|as an ai|language model/i;
 const FLATTER = /سوال\s*(?:خیلی\s*)?(?:خوب|عالی|جالب)|great question/i;
@@ -250,6 +258,24 @@ Deno.test("persona: the prompt carries every rule, the routes, the labels and go
   );
   assert(String(plain[0].content).includes("(ادمین گروه)"));
   assert(!String(plain[1].content).includes("جواب رو نگو"));
+});
+
+Deno.test("persona: only the listed categories count as an offence (seen live: «بریم گل بکشیم» → a warning)", () => {
+  const out = (o: Record<string, unknown>) => P.parseChatOut(JSON.stringify({ reply: "😎", route: "chat", ...o }), 0)!;
+  // a drug joke is no insult to the bot: dropped, with or without a category
+  assertEquals(out({ mod: "mild", why: "پیشنهاد مواد مخدر" }).mod, "none");
+  assertEquals(out({ mod: "mild", cat: "drugs", why: "مواد" }).mod, "none");
+  assertEquals(out({ mod: "medium", why: "غر زدن" }).mod, "none");
+  // the real categories stay
+  for (const cat of P.MOD_CATS) assertEquals(out({ mod: "medium", cat, why: "x" }).mod, "medium", cat);
+  assertEquals(out({ mod: "mild", why: "توهین سبک به ربات" }).mod, "mild", "no cat: the reason names it");
+  assertEquals(out({ mod: "severe", why: "تهدید" }).mod, "severe");
+  // broken JSON: the category is read too
+  assertEquals(P.parseChatOut('{"reply": "باشه", "mod": "medium", "cat": "insult", "why": "x', 0)!.mod, "medium");
+  assertEquals(P.parseChatOut('{"reply": "باشه", "mod": "medium", "cat": "drugs", "why": "x', 0)!.mod, "none");
+  // the prompt names the categories and the example
+  assert(P.PERSONA.includes("بریم گل بکشیم"));
+  for (const cat of P.MOD_CATS) assert(P.PERSONA.includes(cat), cat);
 });
 
 Deno.test("persona: card numbers from the model are kept only when they exist", () => {

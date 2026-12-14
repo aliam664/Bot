@@ -220,6 +220,33 @@ Deno.test("behaviour: first mild offence → polite warning, logged; no mute", a
   assertEquals(rpcBodies(t, "chat_reply").length, 0, "the model's reply is not sent");
 });
 
+Deno.test("behaviour: the warning is an assistant message — a reply to it continues the chat (seen live)", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("ربات خنگ") },
+    db: { ...chatDb(["ربات خنگ"]), "rpc:uhm_ai_offense_prior": 0 },
+    tg: { getChatMember: member(NOW + 32) },
+    http: { "generativelanguage.googleapis.com": out({ reply: "باشه", mod: "mild", cat: "insult", why: "x" }) },
+  });
+  const reg = rpcBodies(t, "bot_msg_add");
+  assertEquals(reg.length, 1);
+  assertEquals([reg[0].p_chat, reg[0].p_kind, reg[0].p_user], [GROUP, "mod", 501]);
+});
+
+Deno.test("behaviour: a drug joke («بریم گل بکشیم») flagged by the model is no offence — a normal reply", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("جمعه هستی بریم گل بکشیم") },
+    db: { ...chatDb(["جمعه هستی بریم گل بکشیم"]), "rpc:uhm_ai_offense_prior": 0 },
+    tg: { getChatMember: member(NOW + 32) },
+    http: {
+      "generativelanguage.googleapis.com": out({ reply: "من فقط دود لاستیک می‌کشم 😎", mod: "mild", why: "مواد مخدر" }),
+    },
+  });
+  assertEquals(rpcBodies(t, "offense_add").length, 0);
+  assertEquals(tgCalls(t, "restrictChatMember").length, 0);
+  assertEquals(groupSends(t)[0].text, "من فقط دود لاستیک می‌کشم 😎");
+  assertEquals(rpcBodies(t, "chat_reply").length, 1);
+});
+
 Deno.test("behaviour: a repeat / medium offence → a real 32 s mute, verified with getChatMember", async () => {
   const t = await run({
     request: { headers: hook, body: tag("فحش") },
