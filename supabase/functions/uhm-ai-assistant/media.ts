@@ -8,6 +8,8 @@ import { rpc, tg, tgQuiet, trackGroup } from "./clients.ts";
 import type { Photo } from "./kb.ts";
 
 export const BUCKET = "uhm-ai-kb";
+/** The bot's own copies of the photo-contest entries. */
+export const PHOTO_BUCKET = "uhm-ai-photos";
 const MAX_BYTES = 10 * 1024 * 1024;
 export const MAX_PHOTOS = 3;
 
@@ -43,8 +45,31 @@ export async function downloadFile(
 async function download(fileId: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string; ext: string } | null> {
   const f = await downloadFile(fileId, MAX_BYTES);
   if (!f) return null;
-  const ext = /\.png$/i.test(f.path) ? "png" : /\.webp$/i.test(f.path) ? "webp" : "jpg";
-  return { bytes: f.bytes, ext, type: ext === "jpg" ? "image/jpeg" : `image/${ext}` };
+  return { bytes: f.bytes, ...imageType(f.path) };
+}
+
+/** "photos/file_9.png" → the storage extension and content type. */
+export function imageType(path: string): { ext: string; type: string } {
+  const ext = /\.png$/i.test(path) ? "png" : /\.webp$/i.test(path) ? "webp" : "jpg";
+  return { ext, type: ext === "jpg" ? "image/jpeg" : `image/${ext}` };
+}
+
+/** Uploads one object to a private bucket (overwrites). True when stored. */
+export async function uploadObject(bucket: string, path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${path}`, {
+      method: "POST",
+      headers: storageHeaders({ "Content-Type": type, "x-upsert": "true" }),
+      body: bytes as unknown as BodyInit,
+      signal: AbortSignal.timeout(15_000),
+    });
+    await res.body?.cancel();
+    if (!res.ok) console.error("storage upload failed", bucket, res.status);
+    return res.ok;
+  } catch (e) {
+    console.error("storage upload failed", bucket, String(e));
+    return false;
+  }
 }
 
 /** Copies the not yet archived photos of a card to storage (best effort). */
@@ -57,29 +82,19 @@ export async function archivePhotos(cardId: number, photos: Photo[]): Promise<Ph
     if (!d) continue;
     const name = String(p.uid || crypto.randomUUID()).replace(/[^\w-]/g, "").slice(0, 60);
     const path = `cards/${cardId}/${name}.${d.ext}`;
-    try {
-      const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
-        method: "POST",
-        headers: storageHeaders({ "Content-Type": d.type, "x-upsert": "true" }),
-        body: d.bytes,
-        signal: AbortSignal.timeout(15_000),
-      });
-      await res.body?.cancel();
-      if (res.ok) {
-        p.path = path;
-        changed = true;
-      } else console.error("kb photo upload failed", res.status);
-    } catch (e) {
-      console.error("kb photo upload failed", String(e));
+    if (await uploadObject(BUCKET, path, d.bytes, d.type)) {
+      p.path = path;
+      changed = true;
     }
   }
   if (changed) await rpc("kb_card_update", { p_id: cardId, p_photos: out }).catch(() => null);
   return out;
 }
 
-async function signedUrl(path: string): Promise<string | null> {
+/** A link to a stored object, valid for 10 minutes (Telegram can fetch it). */
+export async function signedUrl(path: string, bucket = BUCKET): Promise<string | null> {
   try {
-    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${BUCKET}/${path}`, {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${bucket}/${path}`, {
       method: "POST",
       headers: storageHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ expiresIn: 600 }),
