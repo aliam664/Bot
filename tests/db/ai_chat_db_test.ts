@@ -27,6 +27,7 @@ const MIGRATIONS = [
   /_uhm_ai_reply_drafts\.sql$/,
   /_uhm_ai_providers\.sql$/,
   /_uhm_ai_chat\.sql$/,
+  /_uhm_ai_photo_admins\.sql$/,
 ].map(read);
 const CHAT = -1005551112222;
 const OTHER = -1005553334444;
@@ -81,8 +82,16 @@ const claim = (db: PGlite, id: number, unlimited = false) =>
   one(db, "select public.uhm_ai_chat_claim($1, $2)", [id, unlimited]);
 const reply = (db: PGlite, user: number, message: number, text: string, kind = "chat") =>
   one(db, "select public.uhm_ai_chat_reply($1, $2, $3, $4, $5)", [CHAT, user, message, text, kind]);
-const take = (db: PGlite, user: number, message: number, uid: string, chat = CHAT) =>
-  one(db, "select public.uhm_ai_photo_take($1, $2, $3, $4, $5, $6)", [chat, user, "U" + user, message, "F" + uid, uid]);
+const take = (db: PGlite, user: number, message: number, uid: string, chat = CHAT, unlimited = false) =>
+  one(db, "select public.uhm_ai_photo_take($1, $2, $3, $4, $5, $6, $7)", [
+    chat,
+    user,
+    "U" + user,
+    message,
+    "F" + uid,
+    uid,
+    unlimited,
+  ]);
 const scores = (base: number, art = base) =>
   JSON.stringify({
     art,
@@ -307,6 +316,23 @@ Deno.test({
       },
     );
 
+    await t.step("bot admins: no daily limit (extra photos never take the day), duplicates still caught", async () => {
+      const first = await take(db, 750, 200, "a1");
+      assertEquals(first.ok, true);
+      await save(db, first.id, 61, scores(6.1));
+      assertEquals((await take(db, 750, 201, "a2")).reason, "daily", "without the flag: the usual limit");
+      const extra = await take(db, 750, 202, "a3", CHAT, true);
+      assertEquals(extra.ok, true);
+      await save(db, extra.id, 83, scores(8.3));
+      const third = await take(db, 750, 203, "a4", CHAT, true);
+      assertEquals(third.ok, true, "and another one");
+      await one(db, "select public.uhm_ai_photo_drop($1)", [third.id]);
+      assertEquals((await take(db, 750, 204, "a1", CHAT, true)).reason, "dup");
+      const top = await one(db, "select public.uhm_ai_photo_top($1, 750)", [CHAT]);
+      assertEquals([top.mine.count, Number(top.mine.best.total)], [2, 83], "the best one counts");
+      assertEquals(await one(db, "select count(*)::int from public.uhm_ai_photos where user_id = 750 and extra"), 1);
+    });
+
     await t.step("Friday night: the weekly top 3 get +10 / +6 / +3 league points, once", async () => {
       await db.exec(`delete from public.uhm_ai_photos where chat_id = ${CHAT}`);
       for (const [user, total] of [[901, 81], [902, 74], [903, 70.1], [904, 60]] as const) {
@@ -381,7 +407,7 @@ Deno.test({
       const fns = [
         "uhm_ai_chat_push(bigint,bigint,bigint,text,bigint,boolean)",
         "uhm_ai_chat_claim(bigint,boolean)",
-        "uhm_ai_photo_take(bigint,bigint,text,bigint,text,text)",
+        "uhm_ai_photo_take(bigint,bigint,text,bigint,text,text,boolean)",
         "uhm_ai_photo_week_claim()",
         "uhm_ai_offense_add(bigint,bigint,text,text,text,text,text,integer)",
         "uhm_ai_chat_view()",

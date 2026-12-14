@@ -4,7 +4,7 @@
 //   1. dashboard traffic → uhm-admin-dashboard (which may hand it to uhm-wordchain-service)
 //      1b. Assetto Corsa log files (log.txt, …) in groups / private chats → uhm-ai-assistant
 //   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses,
-//      then group questions to the bot (reply to the bot / tag, also photos with such a caption)
+//      /photos («🏆 برترین عکس‌ها»), then group questions to the bot (reply to the bot / tag, also photos with such a caption)
 //      → uhm-ai-assistant
 //   3. everything else → uhm-dooz-gateway
 import { BOT_USERNAME, commandRegex } from "../_shared/bot.ts";
@@ -45,6 +45,11 @@ const LEARN_COMMAND = new RegExp(`^/learn(?:@${BOT_USERNAME})?(?:\\s|$)`, "i");
 const ADMIN_COMMAND = commandRegex(["admin"]);
 /** "پین راهنما" / "پین بازی" — pin the guide. */
 const PIN_GUIDE = /^(پین\s+راهنما|پین\s+بازی)$/u;
+/** "/photos" or «🏆 برترین عکس‌ها»: the photo contest ranking of uhm-ai-assistant. */
+const PHOTOS_COMMAND = new RegExp(
+  `^(?:\\/photos(?:@${BOT_USERNAME})?|(?:🏆\\s*)?برترین\\s*عکس(?:\\u200c|\\s)?(?:ها|های\\s*گروه))\\s*$`,
+  "iu",
+);
 /** "راهنمای بازی" / "راهنمای ربات" — show the guide. */
 const SHOW_GUIDE = /^(راهنمای\s+بازی|راهنمای\s+ربات)$/u;
 
@@ -197,6 +202,9 @@ export async function handleUpdate(u: any) {
       await ensureCommands();
       return duelStart(m, duelParsed);
     }
+
+    // The photo contest ranking lives in the assistant (no tag needed).
+    if (PHOTOS_COMMAND.test(txtTrim) && (await askAssistant(u))) return;
 
     const cmd = CMD_FUN.exec(txtTrim);
     if (cmd) {

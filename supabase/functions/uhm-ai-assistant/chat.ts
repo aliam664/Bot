@@ -15,7 +15,7 @@
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
-import { rpc, sendGroup, tgQuiet } from "./clients.ts";
+import { rpc, sendAssistant, sendGroup, tgQuiet } from "./clients.ts";
 import { ANSWER_KEEP_MIN, BOT_ID, isAdminUser } from "./config.ts";
 import { helpersOf } from "./auto.ts";
 import { type Card, kbWords, topicOf } from "./kb.ts";
@@ -131,7 +131,8 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   const c = await rpc("chat_claim", { p_id: pendingId, p_unlimited: isAdminUser(m.from) }).catch(() => null);
   if (!c) return; // a newer message of the same member answers (this text is merged into it)
   const target = Number(c.message_id) || m.message_id;
-  const say = (text: string, keep = 5) => sendGroup(replyBody(m, target, text), keep).catch(() => null);
+  const say = (text: string, keep = 5) =>
+    sendAssistant(replyBody(m, target, text), keep, "chat", m.from.id).catch(() => null);
   if (!c.ok) {
     if (c.notice) {
       await rpc("chat_cap_noted", { p_chat: m.chat.id, p_user: m.from.id, p_reason: c.reason }).catch(() => null);
