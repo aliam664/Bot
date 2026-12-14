@@ -57,6 +57,23 @@ export async function sendGroup(body: Record<string, any>, keepMin: number) {
   return sent;
 }
 
+/**
+ * A group message of the assistant: like sendGroup, and a reply to it later starts a chat turn
+ * (uhm_ai_bot_messages). `user` = the member it answers.
+ */
+export async function sendAssistant(body: Record<string, any>, keepMin: number, kind = "answer", user?: number) {
+  const sent = await sendGroup(body, keepMin);
+  if (sent?.message_id && Number(body.chat_id) < 0) {
+    await rpc("bot_msg_add", {
+      p_chat: Number(body.chat_id),
+      p_message: sent.message_id,
+      p_kind: kind,
+      p_user: user ?? null,
+    }).catch(() => null);
+  }
+  return sent;
+}
+
 /** Private message to every bot admin (admins who never started the bot are skipped). */
 export async function notifyAdmins(text: string, reply_markup?: unknown) {
   for (const id of ADMIN_IDS) {

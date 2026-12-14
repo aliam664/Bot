@@ -32,8 +32,10 @@ export interface CompleteOptions {
   /** Raw model text (no answer clean-up / length cut) — for JSON output. */
   raw?: boolean;
   temperature?: number;
-  /** Try this provider's slots first (background work spares the members' fast slots). */
-  prefer?: string;
+  /** Try this provider's slots first (background work spares the members' fast slots); a list = in this order. */
+  prefer?: string | string[];
+  /** Providers / models tried only after all others (a second photo judge avoids the first one's model). */
+  avoid?: string[];
   /** The messages hold an image: only vision-capable models. */
   vision?: boolean;
 }
@@ -76,6 +78,22 @@ export function ask(question: string): Promise<AskResult> {
   return complete(buildMessages(question));
 }
 
+/** Preferred providers first (in the given order), avoided providers / models last; stable otherwise. */
+export function orderCandidates<T extends { provider: string; model: string }>(
+  found: T[],
+  prefer?: string | string[],
+  avoid?: string[],
+): T[] {
+  const pref = prefer === undefined ? [] : Array.isArray(prefer) ? prefer : [prefer];
+  const bad = new Set(avoid || []);
+  const rank = (c: T) => {
+    const avoided = bad.has(c.provider) || bad.has(c.model) ? 1 : 0;
+    const p = pref.indexOf(c.provider);
+    return avoided * 1000 + (p < 0 ? pref.length : p);
+  };
+  return found.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c);
+}
+
 /** Runs one chat with the best free slot, rotating past slots that are resting or failing. */
 export async function complete(messages: RichMessage[], o: CompleteOptions = ANSWER): Promise<AskResult> {
   const deadline = Date.now() + o.budgetMs;
@@ -83,10 +101,8 @@ export async function complete(messages: RichMessage[], o: CompleteOptions = ANS
     ? ((await rpc("candidates", { p_limit: 12, p_models: VISION_MODELS })
       .catch(() => rpc("candidates", { p_limit: 12 }))) || [])
       .filter((c: Candidate) => canSee(c.provider, c.model))
-    : (await rpc("candidates", { p_limit: o.attempts + 2 })) || [];
-  const list = o.prefer
-    ? [...found.filter((c) => c.provider === o.prefer), ...found.filter((c) => c.provider !== o.prefer)]
-    : found;
+    : (await rpc("candidates", { p_limit: o.prefer || o.avoid ? 12 : o.attempts + 2 })) || [];
+  const list = orderCandidates(found, o.prefer, o.avoid);
   let tried = 0;
   for (const c of list) {
     if (tried >= o.attempts || Date.now() > deadline) break;

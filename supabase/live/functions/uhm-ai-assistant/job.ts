@@ -5,6 +5,8 @@
 //   • new / edited cards without an embedding → make them (semantic search).
 //   • a group admin answered a question the bot stayed silent on → a draft card for review
 //     (auto_learn.ts), after the response.
+//   • Friday from 21:00 (Tehran) → the photo of the week + the top 3 (+10 / +6 / +3 league
+//     points) in each group (photo_score.ts).
 // Cron job uhm-ai-auto-tick ({"auto":true}, every 10 s when uhm_ai_auto_due()):
 //   • automatic answers in the knowledge-base group (auto.ts), after the response.
 // {"trial":true}: the automatic answers tried on the group's history (auto_trial.ts).
@@ -17,6 +19,7 @@ import { runKnowledge } from "./kb_learn.ts";
 import { embedPendingCards } from "./embed.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
+import { runPhotoWeek } from "./photo_score.ts";
 
 export function backText(users: { user_id: number; name: string }[]) {
   const tags = users.map((u) => `<a href="tg://user?id=${Number(u.user_id)}">${esc(u.name)}</a>`).join("، ");
@@ -30,7 +33,9 @@ export async function runJob() {
   const learn = await rpc("kb_is_due").catch(() => false);
   const vectors = await rpc("kb_emb_due").catch(() => false);
   const drafts = await rpc("learn_due").catch(() => false);
+  const week = await rpc("photo_week_due").catch(() => false);
   if (drafts) await background(() => runLearn());
+  if (week) await background(() => runPhotoWeek());
   if (learn || vectors) {
     knowledge = !!learn;
     await background(async () => {
@@ -38,7 +43,7 @@ export async function runJob() {
       if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
     });
   }
-  return { ...waiting, knowledge, embeddings: !!vectors, drafts: !!drafts };
+  return { ...waiting, knowledge, embeddings: !!vectors, drafts: !!drafts, photo_week: !!week };
 }
 
 export async function runAutoJob() {
