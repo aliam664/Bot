@@ -100,9 +100,13 @@ export const TIE_BREAK: Key[] = ["art", "quality", "realism", "focus"];
 /** A difference above this (in points) on any criterion calls a third judge. */
 export const THIRD_JUDGE_GAP = 1.5;
 
-/** Words that ask for a score (the photo must also tag the bot / reply to it). */
+/**
+ * Words that ask for a score (the photo must also tag the bot / reply to it). Broad on purpose
+ * (the judges send error screenshots to the usual photo help), but «امتیاز دوز چنده؟» is a
+ * question about the games: «امتیاز» alone counts only at the end («نظر بده و امتیاز»).
+ */
 export const SCORE_WORD =
-  /(نمره|امتیاز\s*(?:بده|بدید|بدین|ش|چند)|تحلیل|چطوره(?![\u0621-\u064A\u067E-\u06D3])|چطور\s*شده|نظرت|داوری|ارزیابی|\brate\b|\bscore\b)/iu;
+  /(نمره|امتیاز\s*(?:بده|بدید|بدین|ش|چند|میدی|می‌دی|بگیره)|امتیاز\s*[؟?!.]*\s*$|تحلیل|چطوره(?![\u0621-\u064A\u067E-\u06D3])|چطور\s*شده|نظر|داوری|ارزیابی|\brate\b|\bscore\b)/iu;
 
 export interface ScoreTrigger {
   photo: Photo;
@@ -371,6 +375,7 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
     p_message: m.message_id,
     p_file: t.photo.file_id,
     p_uid: t.photo.uid || "",
+    p_unlimited: isAdminUser(m.from), // bot admins: no one-photo-a-day limit
   }).catch(() => null);
   if (!take) return say("⚠️ الان نمی‌تونم نمره بدم؛ چند دقیقه دیگه دوباره بفرست.");
   if (!take.ok) {

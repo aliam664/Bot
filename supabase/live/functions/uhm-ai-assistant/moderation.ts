@@ -17,7 +17,7 @@
 // muteUntil() never asks for less than MUTE_SEC = 32 s.
 import { callTelegram } from "../_shared/telegram.ts";
 import { playerName } from "../_shared/text.ts";
-import { notifyAdmins, rpc, sendGroup, tgQuiet } from "./clients.ts";
+import { notifyAdmins, rpc, sendAssistant, tgQuiet } from "./clients.ts";
 import { BOT_ID } from "./config.ts";
 import { esc } from "./text.ts";
 
@@ -196,9 +196,11 @@ export async function punish(
     }).catch(() => null);
 
   if (o.level === "none" || mode === "off") return "none";
+  // Every group message here is an assistant message: a reply to it continues the chat.
+  const say = (body: Record<string, unknown>) => sendAssistant(body, 5, "mod", user).catch(() => null);
   if (isAdmin || m.from?.is_bot) {
     await log("admin");
-    await sendGroup(replyBody(ADMIN_JOKE), 5).catch(() => null);
+    await say(replyBody(ADMIN_JOKE)).catch(() => null);
     return "admin";
   }
   const prior = Number(await rpc("offense_prior", { p_chat: chat, p_user: user }).catch(() => 0)) || 0;
@@ -206,11 +208,11 @@ export async function punish(
   const rights = await botRights(chat);
   const deleted = o.level === "severe" && rights.delete &&
     (await tgQuiet("deleteMessage", { chat_id: chat, message_id: m.message_id })) === true;
-  const tell = (text: string) => sendGroup({ ...replyBody(text), reply_parameters: undefined }, 5).catch(() => null);
+  const tell = (text: string) => say({ ...replyBody(text), reply_parameters: undefined });
   let done: "warn" | "mute" | "ignore" | "admin" | "failed" = "warn";
   if (action === "warn") {
     await log("warn");
-    await (deleted ? tell(warnText(m.from)) : sendGroup(replyBody(warnText(m.from)), 5).catch(() => null));
+    await (deleted ? tell(warnText(m.from)) : say(replyBody(warnText(m.from))));
   } else {
     const r = rights.restrict ? await muteMember(chat, user) : "no_rights";
     if (r === "ok") {
@@ -220,7 +222,7 @@ export async function punish(
     } else if (r === "admin") {
       done = "admin";
       await log("admin");
-      await sendGroup(replyBody(ADMIN_JOKE), 5).catch(() => null);
+      await say(replyBody(ADMIN_JOKE)).catch(() => null);
     } else {
       // No right to mute (or the mute went wrong): ignore the member for 30 s and tell the admins.
       done = r === "no_rights" ? "ignore" : "failed";
