@@ -49,6 +49,8 @@ interface Candidate {
   provider: ProviderId;
   model: string;
   secret: string;
+  /** Failed several times in a row: tried only after the healthy slots. */
+  shaky?: boolean;
 }
 
 async function record(c: Candidate, outcome: Outcome, until?: string, reason?: string) {
@@ -82,8 +84,11 @@ export function ask(question: string): Promise<AskResult> {
   return complete(buildMessages(question));
 }
 
-/** Preferred providers first (in the given order), avoided providers / models last; stable otherwise. */
-export function orderCandidates<T extends { provider: string; model: string }>(
+/**
+ * Preferred providers first (in the given order), avoided providers / models after them and
+ * "shaky" slots (several failures in a row, uhm_ai_candidates) last of all; stable otherwise.
+ */
+export function orderCandidates<T extends { provider: string; model: string; shaky?: boolean }>(
   found: T[],
   prefer?: string | string[],
   avoid?: string[],
@@ -93,7 +98,7 @@ export function orderCandidates<T extends { provider: string; model: string }>(
   const rank = (c: T) => {
     const avoided = bad.has(c.provider) || bad.has(c.model) ? 1 : 0;
     const p = pref.indexOf(c.provider);
-    return avoided * 1000 + (p < 0 ? pref.length : p);
+    return (c.shaky ? 2000 : 0) + avoided * 1000 + (p < 0 ? pref.length : p);
   };
   return found.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c);
 }

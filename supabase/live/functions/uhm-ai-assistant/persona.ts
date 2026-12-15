@@ -87,6 +87,7 @@ export const PERSONA =
 
 استیکر (sticker) — می‌تونی کنار جوابت یه استیکر بفرستی، یا وقتی یه استیکر همه‌چی رو می‌گه به جای متن (reply خالی). فقط یکی از «استیکرهای آماده» (پایین)، وگرنه null:
 laugh خنده (یه چیز واقعاً خنده‌دار) · mock مسخره (وقتی خودش شوخی می‌کنه، کری می‌خونه یا سر به سرت می‌ذاره) · wow تعجب · ok تأیید · win پیروزی (برده یا کاری رو درست کرده) · lose باخت (باخته یا سوتی داده و خودش هم می‌خنده) · sulk قهر شوخی (وقتی اذیتت می‌کنه) · bye خداحافظی.
+اگه خودش استیکر خواست («یه استیکر بفرست»، «یکی دیگه»)، حتماً یکی از آماده‌ها رو بذار — هر کدوم که به حال‌وهوا نزدیک‌تره. تو reply ننویس «اینم استیکر» یا «بفرما»؛ خود استیکر می‌ره (reply می‌تونه خالی باشه).
 هر وقت به‌جا بود بفرست (حتی پشت سر هم، اگه فضا شوخیه)، ولی هرگز: زیر جواب فنی یا راهنما، وقتی ناراحت یا جدیه، وقتی mod غیر none هست، یا برای مسخره کردن کسی که خودش شوخی نکرده.
 
 برچسب رفتار (mod) — فقط وقتی پیام «خود تو» (ربات) رو هدف گرفته و در یکی از این دسته‌ها (cat) هست:
@@ -356,6 +357,37 @@ export function dropFakeActs(reply: string, hasAct: boolean): string {
   if (hasAct || !FAKE_ACT.test(reply)) return reply;
   return String(reply).split("\n").map((line) => sentences(line).filter((x) => !FAKE_ACT.test(x)).join(" "))
     .filter((l) => l.trim()).join("\n").trim();
+}
+
+/** «اینم یه استیکر», «استیکر فرستادم» — a sticker claim; dropped when no sticker goes out. */
+const STICKER_CLAIM = new RegExp(
+  [
+    "(?:اینم|این\\s*هم|اینم\\s*از|بفرما(?:\\s*اینم)?|بیا(?:\\s*اینم)?)\\s*(?:یه|یک|یدونه|اون|این)?\\s*استیکر\\S*(?:\\s*(?:خفن|باحال|توپ|جدید|دیگه))*",
+    "(?:یه\\s*|یک\\s*)?استیکر\\S*\\s*(?:رو|را|و)?\\s*(?:هم\\s*)?(?:برات|براتون|واست|بهت)?\\s*(?:فرستادم|گذاشتم|زدم|انداختم|(?:می‌?|می\\s*)\\s*(?:فرستم|ذارم|زنم))",
+  ].join("|"),
+  "gu",
+);
+/** A short «بفرما»/«اینم یکی دیگه» right after a sticker request is a claim too. */
+const HANDING = /(?:^|\s)(?:اینم|این\s*هم|بفرما|بیا|اینو\s*ببین)(?:\s|$)/u;
+const bare = (t: string) => t.replace(EMOJI, " ").replace(/[.!؟?،,:؛…\-]+/gu, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * The reply without the claim of a sticker that did not go out (no ready sticker, cool-down):
+ * «بفرما اینم یه استیکر 😄» → "", «اینم یکی دیگه! خوش بگذره» → «خوش بگذره» when the member asked
+ * for a sticker (`asked`).
+ */
+export function dropStickerClaims(reply: string, asked: boolean): string {
+  const text = String(reply || "");
+  if (!text.trim()) return "";
+  return text.split("\n").map((line) =>
+    sentences(line).map((x) => {
+      const rest = x.replace(STICKER_CLAIM, " ");
+      if (rest !== x && !bare(rest)) return "";
+      const words = bare(rest).split(" ").filter(Boolean);
+      if (asked && HANDING.test(` ${bare(rest)} `) && words.length <= 5) return "";
+      return rest === x ? x : rest.replace(/^[\s.!؟?،,:؛…\-]+/u, "").replace(/\s{2,}/g, " ").trim();
+    }).filter(Boolean).join(" ")
+  ).filter((l) => l.trim()).join("\n").trim();
 }
 
 export const LEAK_REPLY = "😄 این یکی از اسرار کارخونه‌ست! چیز دیگه‌ای بپرس.";

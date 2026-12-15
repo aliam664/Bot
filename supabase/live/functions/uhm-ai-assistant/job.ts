@@ -8,6 +8,8 @@
 //   • Friday from 21:00 (Tehran) → the photo of the week + the top 3 (+10 / +6 / +3 league
 //     points) in each group (photo_score.ts).
 //   • due reminders («ساعت ۱۰ یادم بنداز …», actions.ts) → the member is tagged in the group.
+//   • the one-time photo re-score (while nobody chats with the bot): a few photos per run, then
+//     the admins' «before → after» report and one note in the group (photo_score.ts).
 // Cron job uhm-ai-auto-tick ({"auto":true}, every 10 s when uhm_ai_auto_due()):
 //   • automatic answers in the knowledge-base group (auto.ts), after the response.
 // {"trial":true}: the automatic answers tried on the group's history (auto_trial.ts).
@@ -21,7 +23,7 @@ import { runKnowledge } from "./kb_learn.ts";
 import { embedPendingCards } from "./embed.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
-import { runPhotoWeek } from "./photo_score.ts";
+import { runPhotoRescore, runPhotoWeek } from "./photo_score.ts";
 import { runStickerLearning, runStickerLosses } from "./stickers.ts";
 
 export function backText(users: { user_id: number; name: string }[]) {
@@ -43,6 +45,8 @@ export async function runJob() {
   if (stickers) await background(() => runStickerLearning().then(() => undefined));
   if (drafts) await background(() => runLearn());
   if (week) await background(() => runPhotoWeek());
+  const rescore = await rpc("photo_rescore_due").catch(() => false);
+  if (rescore) await background(() => runPhotoRescore().then(() => undefined));
   if (learn || vectors) {
     knowledge = !!learn;
     await background(async () => {
@@ -56,6 +60,7 @@ export async function runJob() {
     embeddings: !!vectors,
     drafts: !!drafts,
     photo_week: !!week,
+    rescore: !!rescore,
     reminders,
     stickers: !!stickers,
     losses,

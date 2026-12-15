@@ -27,12 +27,12 @@
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
-import { KEEP_FOREVER, postAssistant, rpc, sendAssistant, tgQuiet } from "./clients.ts";
+import { answerCallback, KEEP_FOREVER, notifyAdmins, postAssistant, rpc, sendAssistant, tgQuiet } from "./clients.ts";
 import { BOT_ID, isAdminUser } from "./config.ts";
 import { helpersOf } from "./auto.ts";
 import { answerPhoto } from "./group.ts";
 import { type Photo, photoOf } from "./kb.ts";
-import { downloadFile, imageType, PHOTO_BUCKET, signedUrl, uploadObject } from "./media.ts";
+import { downloadFile, downloadObject, imageType, PHOTO_BUCKET, signedUrl, uploadObject } from "./media.ts";
 import { punish } from "./moderation.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import type { RichMessage } from "./providers.ts";
@@ -416,11 +416,14 @@ export const CAPTION_MAX = 1024;
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 /** The caption of the score card (the photo itself + the scores; at most 1024 characters). */
-export function cardCaption(name: string, f: Final, ref: Judge, saved: Saved | null): string {
+export function cardCaption(name: string, f: Final, ref: Judge, saved: Saved | null, note = ""): string {
   const cells = CRITERIA.map((c) => `${c.icon} ${SHORT(c)} <b>${fmt(f.scores[c.key])}</b>`);
   const grid: string[] = [];
   for (let i = 0; i < cells.length; i += 2) grid.push(cells.slice(i, i + 2).join(" · "));
-  const head = `📸 <b>نمره‌ی عکس ${esc(name)}: ${fmt(f.total)} از ۱۰۰</b>\n${rankLine(saved)}━━━━━━━━━━━━━━\n` +
+  const head =
+    `📸 <b>نمره‌ی عکس ${esc(name)}: ${fmt(f.total)} از ۱۰۰</b>\n${rankLine(saved)}${
+      note ? `${esc(note)}\n` : ""
+    }━━━━━━━━━━━━━━\n` +
     grid.join("\n");
   const room = roomLine(saved);
   const foot = `\n\n📝 تحلیل کامل و نکته‌ها 👇${room ? `\n${room}` : ""} · جدول: /photos`;
@@ -434,7 +437,7 @@ export function cardCaption(name: string, f: Final, ref: Judge, saved: Saved | n
 }
 
 /** The full analysis, sent as a reply to the card. */
-export function detailText(f: Final, ref: Judge, tips: string[]): string {
+export function detailText(f: Final, ref: Judge, tips: string[], note = ""): string {
   const lines = CRITERIA.map((c) => {
     const why = ref.reasons[c.key];
     return `${c.icon} ${c.fa}: <b>${fmt(f.scores[c.key])}</b>${why ? ` — ${esc(why)}` : ""}`;
@@ -443,7 +446,7 @@ export function detailText(f: Final, ref: Judge, tips: string[]): string {
     (ref.strengths.length ? `\n\n✅ <b>نقاط قوت:</b> ${esc(ref.strengths.join("؛ "))}` : "") +
     (ref.flaws.length ? `\n⚠️ <b>جای بهتر شدن:</b> ${esc(ref.flaws.join("؛ "))}` : "") +
     (tips.length ? `\n\n💡 <b>نکته‌های اسِتو کورسا:</b>\n${tips.map((t) => `• ${esc(t)}`).join("\n")}` : "") +
-    `\n\n👨‍⚖️ ${faNum(f.judges)} داور هوش مصنوعی`;
+    `\n\n👨‍⚖️ ${faNum(f.judges)} داور هوش مصنوعی${note ? `\n${esc(note)}` : ""}`;
 }
 
 export function scoreText(name: string, f: Final, ref: Judge, saved: Saved | null, tips: string[]): string {
@@ -486,6 +489,46 @@ const OTHERS: Partial<CompleteOptions> = {
   attempts: 2,
   budgetMs: 22_000,
 };
+
+/** The first judge's slots are Gemini's; the other judge never uses a Google model of the same keys. */
+const OTHER_SKIP = /^gemini|^gemma/;
+
+export interface Panel {
+  /** The first judge that answered (its kind decides: showcase / error / unrelated / nsfw). */
+  first: Judge | null;
+  /** The judges that scored the photo as a showcase (2, or 3 when they disagreed; 1 when only one answered). */
+  judges: Judge[];
+}
+
+/**
+ * The judges of one photo: a Gemini Flash and another provider's vision model at the same time;
+ * when the other one does not answer, a second Gemini on ANOTHER key with the critic's prompt;
+ * a third judge when any criterion differs by more than 1.5. `wait` runs before the slower steps
+ * (the typing action for a member).
+ */
+export async function judgePanel(url: string, wait: () => Promise<unknown> = () => Promise.resolve()): Promise<Panel> {
+  const [a, other] = await Promise.all([
+    judge(url, { prefer: ["gemini"] }),
+    judge(url, { ...OTHERS, skip: OTHER_SKIP }),
+  ]);
+  let b = other;
+  if (!b && a?.kind === "showcase") {
+    await wait();
+    b = await judge(url, { prefer: ["gemini"], avoidKeys: a.key_id ? [a.key_id] : [], temperature: 0.5 }, true);
+  }
+  const first = a ?? b;
+  if (!first || first.kind !== "showcase") return { first, judges: [] };
+  const judges = [a, b].filter((j): j is Judge => !!j && j.kind === "showcase");
+  if (judges.length === 2 && needsThird(judges[0], judges[1])) {
+    await wait();
+    const c = await judge(url, {
+      avoid: [judges[0].model, judges[1].model].filter(Boolean),
+      avoidKeys: judges.map((j) => j.key_id).filter((k): k is number => !!k),
+    });
+    if (c?.kind === "showcase") judges.push(c);
+  }
+  return { first, judges };
+}
 
 const replyBody = (m: any, text: string, extra: Record<string, unknown> = {}) => ({
   chat_id: m.chat.id,
@@ -559,16 +602,7 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
     return say("📷 نتونستم عکس رو باز کنم (شاید خیلی بزرگه)؛ دوباره بفرستش.");
   }
   const url = `data:${mimeOf(f.path)};base64,${toBase64(f.bytes)}`;
-  const [a, other] = await Promise.all([
-    judge(url, { prefer: ["gemini"] }),
-    judge(url, { ...OTHERS, skip: /^gemini|^gemma/ }),
-  ]);
-  let b = other;
-  if (!b && a?.kind === "showcase") {
-    await typing(m);
-    b = await judge(url, { prefer: ["gemini"], avoidKeys: a.key_id ? [a.key_id] : [], temperature: 0.5 }, true);
-  }
-  const first = a ?? b;
+  const { first, judges } = await judgePanel(url, () => typing(m));
   if (!first) {
     await drop();
     return say("😴 الان داورها در دسترس نیستن؛ چند دقیقه دیگه همین عکس رو دوباره بفرست.");
@@ -586,15 +620,6 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
       isAdminUser(m.from) || helpers.ids.has(String(m.from.id)),
       (text) => replyBody(m, text),
     );
-  }
-  const judges = [a, b].filter((j): j is Judge => !!j && j.kind === "showcase");
-  if (judges.length === 2 && needsThird(judges[0], judges[1])) {
-    await typing(m);
-    const c = await judge(url, {
-      avoid: [judges[0].model, judges[1].model].filter(Boolean),
-      avoidKeys: judges.map((j) => j.key_id).filter((k): k is number => !!k),
-    });
-    if (c?.kind === "showcase") judges.push(c);
   }
   // The bot's own copy (the bytes are already here): uploaded while the scores are saved.
   const { ext, type } = imageType(f.path);
@@ -715,12 +740,14 @@ export function boardText(chat: number, v: any): string {
 export async function photoBoard(m: any) {
   const v = await rpc("photo_top", { p_chat: m.chat.id, p_user: m.from.id }).catch(() => null);
   if (!v) return;
+  const markup = boardMarkup(v);
   await sendAssistant(
     {
       chat_id: m.chat.id,
       text: boardText(Number(m.chat.id), v),
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
+      ...(markup ? { reply_markup: markup } : {}),
       reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
       ...(m.is_topic_message && m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}),
     },
@@ -728,6 +755,252 @@ export async function photoBoard(m: any) {
     "board",
     m.from.id,
   ).catch(() => null);
+}
+
+// ─── the whole ranking, page by page («◀️ قبلی · صفحه‌ی X از Y · بعدی ▶️») ─────────────
+/** Rows per page of the full ranking (the summary shows the first 10). */
+export const PAGE_SIZE = 10;
+type Scope = "week" | "all";
+const SCOPE_FA: Record<Scope, string> = { week: "این هفته", all: "همه‌ی دوران" };
+const btn = (text: string, data: string) => ({ text, callback_data: data });
+const pageData = (scope: Scope, page: number) => `ai:ph:${scope === "all" ? "a" : "w"}:${page}`;
+
+/** The summary's buttons: the ranks after 10 (only when there are more than 10 photos). */
+export function boardMarkup(v: any): { inline_keyboard: any[][] } | null {
+  const row: any[] = [];
+  if (Number(v?.week_photos) > PAGE_SIZE) row.push(btn("📅 رتبه‌های بعدی هفته ▶️", pageData("week", 2)));
+  if (Number(v?.all_photos) > PAGE_SIZE) row.push(btn("🌟 رتبه‌های بعدی کل ▶️", pageData("all", 2)));
+  return row.length ? { inline_keyboard: row.map((b) => [b]) } : null;
+}
+
+export function pageText(chat: number, v: any): string {
+  const scope: Scope = v?.scope === "all" ? "all" : "week";
+  const rows: any[] = v?.rows || [];
+  const lines = rows.map((x) => {
+    const link = entryLink(chat, x);
+    const name = esc(String(x.name || "بازیکن").slice(0, 30));
+    return `${rankMark(Number(x.rank))} ${link ? `<a href="${link}">${name}</a>` : name} — <b>${
+      fmtPoints(x.total)
+    }</b>`;
+  });
+  const head = `🏆 <b>جدول کامل عکس‌ها — ${SCOPE_FA[scope]}</b>${scope === "week" ? " (شنبه تا جمعه)" : ""}\n` +
+    `━━━━━━━━━━━━━━\n📄 صفحه‌ی ${faNum(Number(v?.page) || 1)} از ${faNum(Number(v?.pages) || 1)} · ${
+      faNum(Number(v?.total) || 0)
+    } عکس از ${faNum(Number(v?.people) || 0)} نفر\n\n`;
+  return head + (lines.length ? lines.join("\n") : "هنوز عکسی ثبت نشده.") +
+    `\n\nروی هر اسم بزنی خود عکس باز می‌شه.`;
+}
+
+export function pageMarkup(v: any): { inline_keyboard: any[][] } {
+  const scope: Scope = v?.scope === "all" ? "all" : "week";
+  const page = Number(v?.page) || 1, pages = Number(v?.pages) || 1;
+  const nav: any[] = [];
+  if (page > 1) nav.push(btn("◀️ قبلی", pageData(scope, page - 1)));
+  nav.push(btn(`صفحه‌ی ${faNum(page)} از ${faNum(pages)}`, "ai:ph:n"));
+  if (page < pages) nav.push(btn("بعدی ▶️", pageData(scope, page + 1)));
+  const other: Scope = scope === "all" ? "week" : "all";
+  return {
+    inline_keyboard: [
+      nav,
+      [btn(other === "all" ? "🌟 همه‌ی دوران" : "📅 این هفته", pageData(other, 1)), btn("🏠 خلاصه", "ai:ph:s")],
+    ],
+  };
+}
+
+/** «ai:ph:w:2» / «ai:ph:a:1» a page, «ai:ph:s» back to the summary, «ai:ph:n» the page label. Anyone may page. */
+export async function photoPageCallback(q: any) {
+  const chat = Number(q?.message?.chat?.id);
+  const message = Number(q?.message?.message_id);
+  const [, , kind, n] = String(q?.data || "").split(":");
+  if (!chat || !message || kind === "n") return answerCallback(q);
+  let text: string, markup: any;
+  if (kind === "s") {
+    const v = await rpc("photo_top", { p_chat: chat, p_user: q.from?.id ?? null }).catch(() => null);
+    if (!v) return answerCallback(q, "الان نمی‌شه؛ دوباره امتحان کن.");
+    text = boardText(chat, v);
+    markup = boardMarkup(v) || { inline_keyboard: [] };
+  } else {
+    const v = await rpc("photo_page", {
+      p_chat: chat,
+      p_scope: kind === "a" ? "all" : "week",
+      p_page: Math.max(1, Math.min(Number(n) || 1, 1000)),
+      p_size: PAGE_SIZE,
+    }).catch(() => null);
+    if (!v) return answerCallback(q, "الان نمی‌شه؛ دوباره امتحان کن.");
+    text = pageText(chat, v);
+    markup = pageMarkup(v);
+  }
+  await tgQuiet("editMessageText", {
+    chat_id: chat,
+    message_id: message,
+    text,
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    reply_markup: markup,
+  });
+  await answerCallback(q);
+}
+
+// ─── the one-time re-score (cron, while the group is quiet) ──────────────────────────
+/** At most this many photos per cron run (one minute)… */
+export const RESCORE_PER_RUN = 3;
+/** …and no new one is started after this many ms. */
+export const RESCORE_BUDGET_MS = 40_000;
+
+/** The photo itself: Telegram's file, else the bot's stored copy. */
+async function photoBytes(it: any): Promise<{ bytes: Uint8Array<ArrayBuffer>; path: string } | null> {
+  const f = it?.file_id ? await downloadFile(String(it.file_id), MAX_IMAGE_BYTES) : null;
+  if (f) return f;
+  return it?.path ? await downloadObject(PHOTO_BUCKET, String(it.path), MAX_IMAGE_BYTES) : null;
+}
+
+/**
+ * One photo judged again (two judges, like a new entry). done = saved, the card and the
+ * analysis edited in place; skip = later / keeps its old score; busy = no judge answered.
+ */
+export async function rescoreOne(it: any): Promise<"done" | "skip" | "busy"> {
+  const id = Number(it.id);
+  const tries = Number(it.tries) || 1;
+  const skip = (final: boolean, free = false) =>
+    rpc("photo_rescore_skip", { p_id: id, p_final: final, p_free: free }).catch(() => null);
+  const f = await photoBytes(it);
+  if (!f) {
+    await skip(tries >= 3);
+    return "skip";
+  }
+  const url = `data:${mimeOf(f.path)};base64,${toBase64(f.bytes)}`;
+  const { first, judges } = await judgePanel(url);
+  if (!first) {
+    await skip(false, true);
+    return "busy";
+  }
+  if (!judges.length) {
+    // the judges see no showcase this time: the earlier score stays
+    await skip(true);
+    return "skip";
+  }
+  if (judges.length < 2 && tries < 3) {
+    // the point of the re-score is a second opinion: wait for one (at most 3 tries)
+    await skip(false);
+    return "skip";
+  }
+  const final = combine(judges);
+  const ref = judges[0];
+  const tips = tipsFor(final.scores);
+  const saved = await rpc("photo_rescore_save", {
+    p_id: id,
+    p_total: final.total / 10,
+    p_scores: Object.fromEntries(KEYS.map((k) => [k, final.scores[k] / 10])),
+    p_judges: final.judges,
+    p_detail: {
+      reasons: ref.reasons,
+      strengths: ref.strengths,
+      flaws: ref.flaws,
+      models: judges.map((j) => j.model),
+      each: judges.map((j) => j.scores),
+      rescored: true,
+    },
+  }).catch(() => null);
+  if (!saved) return "skip";
+  const prev = fmtPoints(saved.prev ?? it.total);
+  const chat = Number(it.chat_id);
+  if (it.card_id) {
+    await tgQuiet("editMessageCaption", {
+      chat_id: chat,
+      message_id: Number(it.card_id),
+      caption: cardCaption(String(it.name || "بازیکن"), final, ref, null, `♻️ نمره‌ی بازبینی‌شده (قبلاً ${prev})`),
+      parse_mode: "HTML",
+    });
+  }
+  if (it.detail_id) {
+    await tgQuiet("editMessageText", {
+      chat_id: chat,
+      message_id: Number(it.detail_id),
+      text: detailText(final, ref, tips, `♻️ بازبینی‌شده؛ نمره‌ی قبلی ${prev} بود.`),
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+    });
+  }
+  return "done";
+}
+
+/** The note in the group once everything is re-scored (approved text, 5 lines). */
+export const RESCORE_GROUP_TEXT = "📸 <b>نمره‌ی همه‌ی عکس‌ها دوباره حساب شد!</b>\n" +
+  "روزهای اول بیشتر عکس‌ها فقط یه داور داشتن و نمره‌ها یه کم دست‌ودلبازانه بود.\n" +
+  "حالا همه با یه معیار و دو داور دوباره سنجیده شدن تا رقابت منصفانه باشه.\n" +
+  "ممکنه نمره و رتبه‌ی بعضیا جابه‌جا شده باشه؛ کارت‌های نمره هم به‌روز شدن.\n" +
+  "🏆 جدول جدید: /photos (حالا بعد از رتبه‌ی ۱۰ رو هم می‌شه دید 👀)";
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+
+/** The admins' «before → after» report (split into Telegram-sized messages). */
+export function rescoreReport(r: any): string[] {
+  const rows: any[] = r?.rows || [];
+  const counts = r?.counts || {};
+  const members = rows.filter((x) => !x.excluded);
+  const changed = members.filter((x) => x.state === "done");
+  const up = changed.filter((x) => Number(x.total) > Number(x.prev)).length;
+  const down = changed.filter((x) => Number(x.total) < Number(x.prev)).length;
+  const test = rows.length - members.length;
+  const head = `♻️ <b>بازبینی نمره‌ی عکس‌ها تموم شد</b>\n━━━━━━━━━━━━━━\n` +
+    `✅ ${faNum(Number(counts.done) || 0)} عکس دوباره با دو داور سنجیده شد${
+      counts.kept ? ` · ${faNum(counts.kept)} بدون تغییر` : ""
+    }${counts.failed ? ` · ${faNum(counts.failed)} ناموفق (نمره‌ی قبلی ماند)` : ""}\n` +
+    (changed.length
+      ? `📊 میانگین اعضا: ${fmtPoints(avg(changed.map((x) => Number(x.prev))))} ← ${
+        fmtPoints(avg(changed.map((x) => Number(x.total))))
+      } · 📈 ${faNum(up)} بالاتر · 📉 ${faNum(down)} پایین‌تر\n`
+      : "") +
+    (test ? `🧪 اکانت تست: ${faNum(test)} عکس (تو جدول حساب نمی‌شه)\n` : "") +
+    `\n<b>قبل ← بعد</b> (به ترتیب نمره‌ی جدید):`;
+  const lines = members.map((x, i) => {
+    const link = entryLink(Number(x.chat_id), x);
+    const name = esc(String(x.name || "بازیکن").slice(0, 24));
+    const d = Number(x.total) - Number(x.prev);
+    const mark = x.state !== "done" ? " (بدون تغییر)" : d > 0.05 ? " 🔺" : d < -0.05 ? " 🔻" : " ▫️";
+    return `${faNum(i + 1)}. ${link ? `<a href="${link}">${name}</a>` : name}: ${fmtPoints(x.prev ?? x.total)} ← <b>${
+      fmtPoints(x.total)
+    }</b>${mark}`;
+  });
+  const out: string[] = [];
+  let cur = head;
+  for (const l of lines) {
+    if (cur.length + l.length + 1 > 3800) {
+      out.push(cur);
+      cur = l;
+    } else cur += `\n${l}`;
+  }
+  out.push(cur);
+  return out;
+}
+
+async function announceRescore(r: any) {
+  for (const text of rescoreReport(r)) await notifyAdmins(text);
+  const chats = new Set<number>();
+  for (const x of r?.rows || []) if (x.state === "done" && !x.excluded) chats.add(Number(x.chat_id));
+  for (const chat of chats) {
+    await sendAssistant(
+      { chat_id: chat, text: RESCORE_GROUP_TEXT, parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+      KEEP_FOREVER,
+      "board",
+    ).catch(() => null);
+  }
+}
+
+/** A few photos re-scored (cron); when the last one is done: the report and the group note, once. */
+export async function runPhotoRescore(max = RESCORE_PER_RUN, budgetMs = RESCORE_BUDGET_MS): Promise<number> {
+  const stop = Date.now() + budgetMs;
+  let done = 0;
+  for (let i = 0; i < max && Date.now() < stop; i++) {
+    const it = await rpc("photo_rescore_take").catch(() => null);
+    if (!it?.id) break;
+    const r = await rescoreOne(it).catch((e) => (console.error("ai photo rescore", String(e)), "skip" as const));
+    if (r === "done") done++;
+    if (r === "busy") return done; // the judges rest: the next quiet tick goes on
+  }
+  const report = await rpc("photo_rescore_finish").catch(() => null);
+  if (report?.rows) await announceRescore(report);
+  return done;
 }
 
 // ─── Friday night ────────────────────────────────────────────────────────────────────
