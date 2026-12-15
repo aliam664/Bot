@@ -446,6 +446,7 @@ Deno.test("cron: tags the waiting users once a slot is free", async () => {
     embeddings: false,
     drafts: false,
     photo_week: false,
+    rescore: false,
     reminders: 0,
     stickers: false,
     losses: 0,

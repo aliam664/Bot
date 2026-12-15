@@ -92,6 +92,24 @@ Deno.test("pool: preferred providers in order, avoided providers / models last, 
   assertEquals(names(pool.orderCandidates(list)), names(list));
 });
 
+Deno.test("pool: shaky slots (failing in a row) come after every healthy one, even a preferred provider's", () => {
+  const c = (provider: string, model: string, shaky = false) => ({ provider, model, shaky });
+  const list = [
+    c("gemini", "flash-lite"),
+    c("gemini", "3.8-flash", true),
+    c("groq", "oss"),
+    c("openrouter", "vl", true),
+  ];
+  const names = (x: any[]) => x.map((y) => y.model);
+  assertEquals(names(pool.orderCandidates(list, ["gemini"])), ["flash-lite", "oss", "3.8-flash", "vl"]);
+  assertEquals(names(pool.orderCandidates(list, ["openrouter"], ["flash-lite"])), [
+    "oss",
+    "flash-lite",
+    "vl",
+    "3.8-flash",
+  ]);
+});
+
 // ─── photo scoring ───────────────────────────────────────────────────────────────────
 const KEYS = photo.KEYS;
 const judgeJson = (vals: number[], kind = "showcase") =>

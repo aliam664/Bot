@@ -44,6 +44,7 @@ import {
   type ChatContext,
   type ChatOut,
   dropFakeActs,
+  dropStickerClaims,
   parseChatOut,
   polish,
   type Turn,
@@ -65,11 +66,13 @@ import {
 } from "./memory.ts";
 import { liveOf, selfKnowledge } from "./self.ts";
 import {
+  askedTag,
   asTag,
   pickSticker,
   repliedText,
   SAD,
   sendSticker,
+  STICKER_ASK,
   stickerOf,
   stickerTurnText,
   type Tag,
@@ -143,6 +146,8 @@ export const SCORE_ASK =
 
 export const BUSY_TEXT = "😴 یه لحظه نفسم بند اومد! چند دقیقه دیگه دوباره صدام کن.";
 export const FAIL_TEXT = "😅 الان نتونستم درست جواب بدم؛ یه بار دیگه بگو؟";
+/** A sticker was asked for, but none is free right now (cool-down, all used a moment ago). */
+export const NO_STICKER_TEXT = "😅 استیکرام یه لحظه نفسشون گرفت؛ چند ثانیه دیگه دوباره بخواه!";
 export const CAP_TEXT = "😴 امروز حسابی گپ زدیم! بقیه‌ش باشه برای فردا 🌙";
 export const EMPTY_TEXT = "(فقط منو تگ کرد، بدون متن)";
 
@@ -360,6 +365,12 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   }
   const out: ChatOut | null = parseChatOut(res.text, cards.length);
   if (out && !stickerTags.includes(out.sticker as string)) out.sticker = null;
+  // «یه استیکر بفرست»: a sticker goes out even when the model named none / one without stickers
+  const stickerTalk = STICKER_ASK.test(text);
+  const askedSticker = stickerTalk && stickerTags.length > 0;
+  if (out && askedSticker && !out.sticker && out.mod === "none" && !out.act) {
+    out.sticker = askedTag(stickerTags, null);
+  }
   if (!out || (!out.reply && out.mod === "none" && !out.act && !out.sticker)) {
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: "chat_fail" }).catch(() => null);
@@ -385,8 +396,8 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   // an empty reply stays empty (a sticker alone, or the action speaks)
   let reply = String(out.reply || "").trim() ? dropFakeActs(polish(out.reply, text, out.route), !!out.act) : "";
   // a sticker never goes under technical help, the bot guide or a card answer
-  const stickerTag: Tag | null = out.sticker && out.mod === "none" && (out.route === "chat" || out.route === "bored") &&
-      !used.length
+  const stickerTag: Tag | null = out.sticker && out.mod === "none" &&
+      (out.route === "chat" || out.route === "bored" || askedSticker) && !used.length
     ? asTag(out.sticker)
     : null;
   // an action that changes the reply (reminders, memory) runs first
@@ -408,7 +419,10 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     );
   }
   const keep = used.length ? Math.max(keepMin, ANSWER_KEEP_MIN) : keepMin;
-  const picked = stickerTag ? await pickSticker(m.chat.id, m.from.id, stickerTag, "chat") : null;
+  const picked = stickerTag ? await pickSticker(m.chat.id, m.from.id, stickerTag, askedSticker ? "ask" : "chat") : null;
+  // «بفرما اینم یه استیکر» without a sticker would be a lie
+  if (!picked && reply) reply = dropStickerClaims(reply, stickerTalk);
+  if (!reply && !picked && askedSticker && !out.act) reply = NO_STICKER_TEXT;
   if (!reply && !picked) {
     // nothing left to say (the claim was dropped, or no sticker of that feeling is free)
     if (!out.act) {

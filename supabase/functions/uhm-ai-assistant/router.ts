@@ -11,7 +11,7 @@
 //   • chat (chat.ts): a tag of @UHM009_BOT or a reply to any message of the assistant —
 //     friendly replies, bot guide, Assetto Corsa cards, behaviour rules (moderation.ts)
 //   • photo contest (photo_score.ts): photo + tag / reply + «نمره بده» (or a tag + «نمره بده»
-//     as a reply to the member's own photo); /photos = ranking
+//     as a reply to the member's own photo); /photos = ranking, «ai:ph:*» its pages (anyone)
 //   • stickers (stickers.ts): every sticker members send in a group is counted and learned
 //     with its context (not claimed, the chain goes on); a sticker sent as a reply to the
 //     assistant is a chat turn. Admins teach stickers / whole packs in private (sticker_admin.ts).
@@ -29,7 +29,14 @@ import { autoFeedback } from "./auto.ts";
 import { checkLog, isLogFile } from "./log_check.ts";
 import { chatTrigger, runChat } from "./chat.ts";
 import { recordSticker, stickerOf, stickerTurnText } from "./stickers.ts";
-import { isPhotosCommand, photoBoard, scorePhoto, scoreReplyTrigger, scoreTrigger } from "./photo_score.ts";
+import {
+  isPhotosCommand,
+  photoBoard,
+  photoPageCallback,
+  scorePhoto,
+  scoreReplyTrigger,
+  scoreTrigger,
+} from "./photo_score.ts";
 
 export { background };
 
@@ -39,6 +46,10 @@ export async function handleUpdate(u: any): Promise<boolean> {
 
   if (typeof q?.data === "string" && q.data.startsWith("ai:fb:")) {
     await feedbackCallback(q);
+    return true;
+  }
+  if (typeof q?.data === "string" && q.data.startsWith("ai:ph:")) {
+    await photoPageCallback(q); // the photo ranking's pages (anyone)
     return true;
   }
   if (typeof q?.data === "string" && q.data.startsWith("ai:af:")) {
