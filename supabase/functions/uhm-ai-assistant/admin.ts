@@ -13,6 +13,7 @@ import { esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
 import { homeView, kbCallback, kbSessionMessage } from "./kb_admin.ts";
 import { autoCallback, autoSessionMessage, autoView } from "./auto_admin.ts";
 import { chatCallback, chatSessionMessage, chatView, unmuteCallback } from "./chat_admin.ts";
+import { stickerCallback, stickerPrivate, stickerSessionMessage, stickerView } from "./sticker_admin.ts";
 
 const AI_COMMAND = commandRegex(["ai"]);
 /** The booking bot's private admin panel; we add our entry button to it. */
@@ -103,7 +104,7 @@ export function panelView(v: any) {
       [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
       [b("📖 راهنمای گرفتن کلید", "ai:help"), b("⚙️ سقف‌ها", "ai:set")],
       [b("📚 دانشنامه‌ی گروه", "ai:kb"), b("🙋 جواب خودکار", "ai:au")],
-      [b("💬 گپ، رفتار و عکس", "ai:ch")],
+      [b("💬 گپ، رفتار و عکس", "ai:ch"), b("🎭 استیکرها", "ai:st")],
       [b(s.enabled ? "⏸ خاموش کردن" : "▶️ روشن کردن", "ai:tog"), b("🔄 بروزرسانی", "ai:p")],
     ]),
   };
@@ -231,6 +232,8 @@ const providerButtons = () =>
  */
 export async function handleAdminMessage(m: any): Promise<boolean> {
   if (!isAdminChat(m.from, m.chat)) return false;
+  // a sticker: teach the bot its meaning, or its whole pack (sticker_admin.ts)
+  if (m.sticker) return await stickerPrivate(m);
   const plain = typeof m.text === "string";
   const text = String(m.text ?? m.caption ?? "").trim();
   if (!text && !m.photo && !m.document) return false;
@@ -272,6 +275,12 @@ export async function handleAdminMessage(m: any): Promise<boolean> {
       if (!CANCEL.test(text)) return await chatSessionMessage(m, session);
       await rpc("session_clear", { p_user: user }).catch(() => null);
       await tg("sendMessage", { chat_id: m.chat.id, ...chatView(await rpc("chat_view")) });
+      return true;
+    }
+    if (String(session.state).startsWith("st_")) {
+      if (!CANCEL.test(text)) return await stickerSessionMessage(m, session);
+      await rpc("session_clear", { p_user: user }).catch(() => null);
+      await tg("sendMessage", { chat_id: m.chat.id, ...stickerView(await rpc("sticker_view")) });
       return true;
     }
     if (String(session.state).startsWith("au_")) {
@@ -385,6 +394,7 @@ export async function handleCallback(q: any) {
   if (action.startsWith("kb")) return kbCallback(q, data.split(":").slice(1));
   if (action === "au") return autoCallback(q, data.split(":").slice(2));
   if (action === "ch") return chatCallback(q, data.split(":").slice(2));
+  if (action === "st") return stickerCallback(q, data.split(":").slice(2));
   if (action === "um") return unmuteCallback(q, data.split(":").slice(2));
 
   switch (action) {
