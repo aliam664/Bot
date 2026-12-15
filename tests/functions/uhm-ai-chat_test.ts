@@ -92,7 +92,7 @@ Deno.test("chat: a tag is a chat turn — typing, debounce claim, Gemini first, 
   assert(system.includes("Ali") && system.includes("Test group") && system.includes("۱۳:۳۰"), "context");
   assert(calls[0].messages[1].content.includes("جواب قبلی"), "memory");
   const sent = groupSends(t)[0];
-  assertEquals(sent.text, "سلام رفیق! توپ توپم 😎🔥", "no 'as an AI', at most 2 emoji");
+  assertEquals(sent.text, "سلام رفیق! توپ توپم 😎", "no 'as an AI', one emoji when the member wrote none");
   assertEquals(sent.reply_parameters.message_id, 777);
   assert(rpcBodies(t, "chat_reply")[0].p_message > 5000);
   assertEquals(rpcBodies(t, "chat_reply")[0], {

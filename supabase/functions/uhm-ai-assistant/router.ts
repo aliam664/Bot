@@ -12,6 +12,9 @@
 //     friendly replies, bot guide, Assetto Corsa cards, behaviour rules (moderation.ts)
 //   • photo contest (photo_score.ts): photo + tag / reply + «نمره بده» (or a tag + «نمره بده»
 //     as a reply to the member's own photo); /photos = ranking
+//   • stickers (stickers.ts): every sticker members send in a group is counted and learned
+//     with its context (not claimed, the chain goes on); a sticker sent as a reply to the
+//     assistant is a chat turn. Admins teach stickers / whole packs in private (sticker_admin.ts).
 // Replies to messages that are not the assistant's (game messages) keep the old question
 // flow (chat_push answers null for them, and when chat is switched off).
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
@@ -25,6 +28,7 @@ import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
 import { autoFeedback } from "./auto.ts";
 import { checkLog, isLogFile } from "./log_check.ts";
 import { chatTrigger, runChat } from "./chat.ts";
+import { recordSticker, stickerOf, stickerTurnText } from "./stickers.ts";
 import { isPhotosCommand, photoBoard, scorePhoto, scoreReplyTrigger, scoreTrigger } from "./photo_score.ts";
 
 export { background };
@@ -85,7 +89,16 @@ export async function handleUpdate(u: any): Promise<boolean> {
       await background(() => scorePhoto(rt.msg, rt.trigger));
       return true;
     }
+    const sticker = m.from?.is_bot ? null : stickerOf(m);
     const ct = chatTrigger(m);
+    if (sticker && ct?.sticker) {
+      // what the bot knows about it goes into the turn («[استیکر 😂: خنده]»)
+      const info = await recordSticker(m, sticker);
+      ct.text = stickerTurnText(sticker.emoji, info);
+    } else if (sticker) {
+      await background(() => recordSticker(m, sticker));
+      return false;
+    }
     if (ct) {
       const push = await rpc("chat_push", {
         p_chat: m.chat.id,

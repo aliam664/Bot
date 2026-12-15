@@ -24,6 +24,11 @@
 //            words are punished even when the AI fails on them (moderation.ts RUDE); a score
 //            request without a photo is told how to send one; only real questions go to the
 //            admins' unanswered list (kb.ts worthUnanswered).
+//   sticker  the model may add a sticker (or answer with one alone): stickers.ts picks a ready
+//            one of that feeling (no repeats, cool-downs, friendly-only for the members the
+//            admins marked so) — never under technical help, moderation or a sad message.
+//            A sticker sent as a reply to the bot is a chat turn too («[استیکر 😂: …]»).
+//   reply    the message the member replied to goes into the prompt («پیامی که … ریپلای کرده»)
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
@@ -34,7 +39,15 @@ import { type Card, kbWords, topicOf, worthUnanswered } from "./kb.ts";
 import { findCards } from "./kb_find.ts";
 import { sendPhotos } from "./media.ts";
 import { isRude, punish } from "./moderation.ts";
-import { buildChatMessages, type ChatContext, type ChatOut, parseChatOut, polish, type Turn } from "./persona.ts";
+import {
+  buildChatMessages,
+  type ChatContext,
+  type ChatOut,
+  dropFakeActs,
+  parseChatOut,
+  polish,
+  type Turn,
+} from "./persona.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import { faNum, normalizeQuestion, sha256Hex } from "./text.ts";
 import { isPre, runPost, runPre, tehranStamp } from "./actions.ts";
@@ -51,6 +64,17 @@ import {
   styleStats,
 } from "./memory.ts";
 import { liveOf, selfKnowledge } from "./self.ts";
+import {
+  asTag,
+  pickSticker,
+  repliedText,
+  SAD,
+  sendSticker,
+  stickerOf,
+  stickerTurnText,
+  type Tag,
+  TAG_FA,
+} from "./stickers.ts";
 
 /** One member's messages within this time are answered together. */
 export const CHAT_DEBOUNCE_MS = 1500;
@@ -65,12 +89,25 @@ export interface ChatTrigger {
   mentioned: boolean;
   /** The replied message when it is the bot's (the database decides if it is the assistant's). */
   replyTo: number | null;
+  /** A sticker sent as a reply to the bot (its text is «[استیکر …]»). */
+  sticker?: boolean;
 }
 
 /** A text message for the bot (tag / reply to the bot)? Decided without I/O. */
 export function chatTrigger(m: any): ChatTrigger | null {
-  if (!isGroupChat(m?.chat) || !m.from?.id || m.from.is_bot || typeof m.text !== "string") return null;
+  if (!isGroupChat(m?.chat) || !m.from?.id || m.from.is_bot) return null;
   if (m.via_bot || m.forward_origin || m.forward_date) return null;
+  const st = typeof m.text !== "string" ? stickerOf(m) : null;
+  if (st) {
+    if (!BOT_ID || Number(m.reply_to_message?.from?.id) !== BOT_ID) return null;
+    return {
+      text: stickerTurnText(st.emoji, null),
+      mentioned: false,
+      replyTo: Number(m.reply_to_message.message_id) || null,
+      sticker: true,
+    };
+  }
+  if (typeof m.text !== "string") return null;
   const raw = m.text;
   if (raw.trim().startsWith("/")) return null;
   MENTION.lastIndex = 0;
@@ -83,6 +120,8 @@ export function chatTrigger(m: any): ChatTrigger | null {
     replyTo: replyToBot ? Number(m.reply_to_message.message_id) || null : null,
   };
 }
+
+const stickerName = (tag: Tag) => TAG_FA[tag];
 
 /** Thinking models that never answered a chat turn in time (seen live: 0 of 16). */
 export const SLOW_FOR_CHAT = /^gemini-[3-9][\d.]*-flash(?:-preview[\w-]*)?$/;
@@ -165,8 +204,13 @@ export const sameText = (a: string, b: string) => {
   return !!n(a) && n(a) === n(b);
 };
 
-/** How many times the member already said this same text AND got an answer. */
+/** Asking for one more round / game is meant to be repeated («یه دست دیگه», «یکی دیگه»…). */
+export const AGAIN_OK =
+  /(?:یه|یک|1)\s*(?:دست|دور|بازی|راند|سوال|کلمه|وردل|دوز|کوییز|کوئیز)\s*(?:ی\s*)?دیگه|یکی\s*دیگه|دوباره\s*(?:بازی|بزنیم|بریم)|\bagain\b|\brematch\b/iu;
+
+/** How many times the member already said this same text AND got an answer (0 for «یه دست دیگه»). */
 export function repeats(text: string, memory: Turn[]): number {
+  if (AGAIN_OK.test(text)) return 0;
   return memory.filter((t, i) => t.role === "user" && memory[i + 1]?.role === "bot" && sameText(t.text, text))
     .length;
 }
@@ -200,14 +244,13 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
 
   let memoryDue: any = null;
   /** A finished reply: sent, remembered (memory + "a reply to it is a chat turn"), the style counted. */
-  const finish = async (reply: string, kind: string, extra: Record<string, unknown> = {}, keep = keepMin) => {
-    const sent = await sendGroup(replyBody(m, target, reply, extra), keep).catch(() => null);
-    if (!sent?.message_id) return null;
+  /** A message the bot sent (text or sticker): remembered and the style counted. */
+  const recordSent = async (messageId: number, said: string, kind: string) => {
     await rpc("chat_reply", {
       p_chat: m.chat.id,
       p_user: m.from.id,
-      p_message: sent.message_id,
-      p_text: reply.replace(/<[^>]+>/g, ""),
+      p_message: messageId,
+      p_text: said,
       p_kind: kind,
     }).catch(() => null);
     const st = styleStats(text);
@@ -220,6 +263,12 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
       p_latin: st.latin,
     }).catch(() => null);
     if (due?.due) memoryDue = due;
+    return { message_id: messageId };
+  };
+  const finish = async (reply: string, kind: string, extra: Record<string, unknown> = {}, keep = keepMin) => {
+    const sent = await sendGroup(replyBody(m, target, reply, extra), keep).catch(() => null);
+    if (!sent?.message_id) return null;
+    await recordSent(Number(sent.message_id), reply.replace(/<[^>]+>/g, ""), kind);
     return sent;
   };
   /** The profile is rewritten last (one more AI call) — games and photos go out first. */
@@ -269,12 +318,25 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     );
   }
   const finglish = isFinglish(text);
+  const stickerTags: string[] = live.sticker === "off" || SAD.test(text)
+    ? []
+    : (Array.isArray(c.stickers) ? c.stickers : []).map(String);
+  const quotedText = repliedText(m);
   const extra = {
     self: selfKnowledge(live),
     profile: profileBlock(profile),
     style: styleHint(profile, finglish),
     notes,
     date: tehranStamp().date,
+    stickers: stickerTags,
+    quoted: quotedText
+      ? {
+        bot: !!t.replyTo,
+        name: String(m.reply_to_message?.from?.first_name || ""),
+        // the bot's own message: the full text it remembers (a reply to a sticker has none)
+        text: quotedText,
+      }
+      : null,
   };
 
   const punishRude = async (why: string) => {
@@ -297,7 +359,8 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     return say(res.exhausted ? BUSY_TEXT : FAIL_TEXT);
   }
   const out: ChatOut | null = parseChatOut(res.text, cards.length);
-  if (!out || (!out.reply && out.mod === "none" && !out.act)) {
+  if (out && !stickerTags.includes(out.sticker as string)) out.sticker = null;
+  if (!out || (!out.reply && out.mod === "none" && !out.act && !out.sticker)) {
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: "chat_fail" }).catch(() => null);
     return say(FAIL_TEXT);
@@ -319,7 +382,13 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   }
 
   const used = out.route === "ac" ? out.cards.map((i) => cards[i]).filter(Boolean) : [];
-  let reply = polish(out.reply, text, out.route);
+  // an empty reply stays empty (a sticker alone, or the action speaks)
+  let reply = String(out.reply || "").trim() ? dropFakeActs(polish(out.reply, text, out.route), !!out.act) : "";
+  // a sticker never goes under technical help, the bot guide or a card answer
+  const stickerTag: Tag | null = out.sticker && out.mod === "none" && (out.route === "chat" || out.route === "bored") &&
+      !used.length
+    ? asTag(out.sticker)
+    : null;
   // an action that changes the reply (reminders, memory) runs first
   if (out.act && isPre(out.act)) {
     const r = await runPre({ ...m, message_id: target }, out.act, live.memory);
@@ -339,12 +408,42 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     );
   }
   const keep = used.length ? Math.max(keepMin, ANSWER_KEEP_MIN) : keepMin;
-  const sent = await finish(
-    reply,
-    out.route,
-    used.length ? { reply_markup: feedback(used[0].id) } : {},
-    keep,
-  );
+  const picked = stickerTag ? await pickSticker(m.chat.id, m.from.id, stickerTag, "chat") : null;
+  if (!reply && !picked) {
+    // nothing left to say (the claim was dropped, or no sticker of that feeling is free)
+    if (!out.act) {
+      await rpc("note", { p_what: "chat_fail" }).catch(() => null);
+      return say(FAIL_TEXT);
+    }
+    reply = "🙂";
+  }
+  let sent: any = null;
+  if (reply) {
+    sent = await finish(
+      reply,
+      out.route,
+      used.length ? { reply_markup: feedback(used[0].id) } : {},
+      keep,
+    );
+    if (!sent?.message_id) return;
+  }
+  if (picked) {
+    // with a text: right after it, as a reply to the member; alone: it is the answer
+    const st = await sendSticker(
+      {
+        chat_id: m.chat.id,
+        reply_parameters: { message_id: target, allow_sending_without_reply: true },
+        ...threadOf(m),
+      },
+      picked,
+      keepMin,
+      reply ? { kind: "chat", user: m.from.id } : null,
+    );
+    if (!reply) {
+      if (!st?.message_id) return say(FAIL_TEXT);
+      sent = await recordSent(Number(st.message_id), `[استیکر: ${stickerName(picked.tag)}]`, out.route);
+    }
+  }
   if (!sent?.message_id) return;
   if (out.act && !isPre(out.act)) await runPost(m, out.act, Number(sent.message_id));
   try {

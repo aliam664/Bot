@@ -7,6 +7,11 @@
 //           the bot small («بابا», «ارباب», «پسرم») or an insult (safeNick)
 //   style   one short note on how they chat (tone, humour, slang); plus counters of their
 //           messages (words / emoji / Finglish) → styleHint() tells the model how to mirror it
+//   manual  the profile the admins wrote by hand (uhm_ai_profiles: about, tone, teasing level) —
+//           never touched by the automatic rewrite; only that member's own turns get it
+//
+// Facts are only what the member literally said about themselves: a new fact whose names /
+// numbers / words do not appear in the member's own messages is dropped (grounded()).
 //
 // Every few turns (uhm_ai_memory_turn says when) one background AI call rewrites the profile
 // from the recent turns (refreshMemory). «یادت باشه …» adds a fact at once (actions.ts),
@@ -21,6 +26,8 @@ export interface Profile {
   facts?: string[];
   style?: string;
   stats?: { msgs?: number; words?: number; emoji?: number; latin?: number };
+  /** Written by the admins (uhm_ai_profiles). */
+  manual?: { about?: string; tone?: string; mock?: number } | null;
 }
 
 const EMOJI = /\p{Extended_Pictographic}/gu;
@@ -71,8 +78,11 @@ const cut = (s: unknown, n: number) => {
 export function profileBlock(p: Profile | null | undefined): string {
   if (!p) return "";
   const facts = (p.facts || []).map((f) => String(f || "").trim()).filter(Boolean).slice(-15);
+  const about = cut(p.manual?.about, 1000), tone = cut(p.manual?.tone, 600);
   const lines = [
-    p.nick ? `- دوست داره صداش کنی: «${cut(p.nick, 30)}» (گاهی، نه تو هر جمله)` : "",
+    p.nick ? `- دوست داره صداش کنی: «${cut(p.nick, 30)}» (گاهی، حداکثر هر چند جواب یه بار)` : "",
+    about ? `- شناخت کلی: ${about}` : "",
+    tone ? `- لحن با او: ${tone}` : "",
     ...facts.map((f) => `- ${cut(f, 120)}`),
   ].filter(Boolean);
   return lines.length ? lines.join("\n") : "";
@@ -91,12 +101,15 @@ export const isMemoryForget = (t: string) => MEMORY_FORGET.test(String(t || ""))
 export function memoryText(p: Profile | null | undefined, name: string, on = true): string {
   if (!on) return "🧠 حافظه‌ی بلندمدتم فعلاً خاموشه؛ فقط گفتگوی همین چند دقیقه یادمه.";
   const facts = (p?.facts || []).filter(Boolean);
-  if (!p || (!facts.length && !p.nick && !p.style)) {
+  const about = cut(p?.manual?.about, 600), tone = cut(p?.manual?.tone, 300);
+  if (!p || (!facts.length && !p.nick && !p.style && !about && !tone)) {
     return `🧠 هنوز چیز خاصی ازت یادم نیست ${esc(name)} 🙂 بیشتر گپ بزنیم یا بگو «یادت باشه …».`;
   }
   return `🧠 <b>چیزهایی که ازت یادمه:</b>${p.nick ? `\n• صدات می‌کنم: «${esc(cut(p.nick, 30))}»` : ""}${
-    facts.map((f) => `\n• ${esc(cut(f, 120))}`).join("")
-  }${p.style ? `\n• سبک چتت: ${esc(cut(p.style, 160))}` : ""}\n\nبرای پاک کردن همه‌ش بگو «فراموشم کن».`;
+    about ? `\n• ${esc(about)}` : ""
+  }${facts.map((f) => `\n• ${esc(cut(f, 120))}`).join("")}${p.style ? `\n• سبک چتت: ${esc(cut(p.style, 160))}` : ""}${
+    tone ? `\n• چطور باهات گپ می‌زنم: ${esc(tone)}` : ""
+  }\n\nبرای پاک کردن همه‌ش بگو «فراموشم کن».`;
 }
 
 export const FORGOT_TEXT = "🧹 باشه، هر چی ازت یادم بود پاک شد. از اول آشنا می‌شیم 🙂";
@@ -132,10 +145,12 @@ export const MEMORY_PROMPT =
   `تو بخش «حافظه»ی دستیار UHM هستی (ربات یه گروه تلگرامی فارسی درباره‌ی بازی‌های ربات و شبیه‌ساز Assetto Corsa).
 پروفایل فعلی یه کاربر و گفتگوی اخیرش با ربات رو می‌گیری و پروفایل تازه رو می‌سازی.
 
-facts: حداکثر ۱۲ نکته‌ی کوتاه فارسی (هر کدوم حداکثر ۱۵ کلمه) که خود کاربر درباره‌ی «خودش» گفته و ماندگاره و به گپ‌های بعدی کمک می‌کنه:
-ماشین و پیست محبوب، فرمان/دسته، سخت‌افزار یا گرافیک، مودهایی که داره، بازی‌های محبوبش، مشکلی که داشت و حل شد یا نه، سطحش، علاقه‌هاش، شوخی‌ای که دوست داره.
+facts: حداکثر ۱۲ نکته‌ی کوتاه فارسی (هر کدوم حداکثر ۱۵ کلمه) که خود کاربر «صریحاً و با زبون خودش» درباره‌ی «خودش» گفته و ماندگاره و به گپ‌های بعدی کمک می‌کنه:
+سخت‌افزار یا گرافیک، دسته/فرمان، مودهایی که داره، بازی‌های محبوبش، مشکلی که داشت و حل شد یا نه، علاقه‌هاش، شوخی‌ای که دوست داره.
+- فقط چیزی که عیناً تو پیام‌های «کاربر» اومده، نزدیک به کلمه‌های خودش (اسم‌ها و عددها دقیقاً همون). از حرف ربات، از سوال کاربر، از شوخی یا حدس، نکته نساز.
+- منفی رو منفی بنویس: اگه گفت «فرمون ندارم»، بنویس «فرمون نداره»؛ ازش «دریفت می‌کشه» یا هر چیز دیگه‌ای نتیجه نگیر.
 - نکته‌های قبلی رو نگه دار مگه اینکه کاربر خلافش رو گفته باشه یا دیگه بی‌ارزش شده؛ تکراری‌ها رو یکی کن.
-- فقط از حرف خود کاربر؛ حرف ربات، حدس، یا چیزی درباره‌ی آدم‌های دیگه نکته نیست.
+- چیزی درباره‌ی آدم‌های دیگه نکته نیست.
 - هرگز: رمز، کلید، شماره، آدرس، اسم واقعی کامل، سن دقیق، مذهب، سیاست، سلامت، مسائل جنسی یا خانوادگی، فحش و توهین.
 style: یه جمله‌ی کوتاه (حداکثر ۲۵ کلمه) درباره‌ی سبک چتش: لحن (شوخ/جدی/کل‌کلی/مودب)، طنز، اصطلاح‌های خاصش، فارسی یا فینگلیش.
 nick: فقط اگه خود کاربر صریحاً خواسته با یه لقب صداش کنی، همون لقب؛ اگه خواسته دیگه صداش نکنی "" ؛ وگرنه null.
@@ -165,8 +180,34 @@ export interface MemoryOut {
   nick?: string;
 }
 
-/** The model's JSON → a clean profile (or null). */
-export function parseMemory(raw: string): MemoryOut | null {
+/** Common words that say nothing on their own (a fact must share more than these). */
+const COMMON = new Set(
+  ("داره دارم نداره ندارم هست هستم نیست بازی بازیش بازی‌ها می‌کنه میکنه می‌کنم میکنم کرده کردم خیلی دوست دوستش " +
+    "رو با از به برای که این اون یه یک تو من خودش خودم چی چیه بود بودم شد شده میشه می‌شه گفت گفته اهل").split(" "),
+);
+const tokens = (t: string) =>
+  String(t || "").toLowerCase().replace(/[\u200c]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * A new fact must come from the member's own words: every Latin name / number in it appears
+ * in what they wrote, and at least one meaningful Persian word (first 4 letters) does too.
+ */
+export function grounded(fact: string, userText: string): boolean {
+  const said = tokens(userText).join(" ");
+  if (!said) return false;
+  const words = tokens(fact);
+  const latin = words.filter((w) => /[a-z0-9]/.test(w));
+  if (latin.some((w) => !said.includes(w))) return false;
+  if (latin.length) return true;
+  const fa = words.filter((w) => w.length >= 3 && !COMMON.has(w));
+  return fa.some((w) => said.includes(w.slice(0, Math.min(4, w.length))));
+}
+
+/**
+ * The model's JSON → a clean profile (or null). With `userText` (the member's own messages) and
+ * `old` (the facts kept so far), new facts that are not grounded in their words are dropped.
+ */
+export function parseMemory(raw: string, userText?: string, old: string[] = []): MemoryOut | null {
   const text = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "");
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
   if (a < 0 || b <= a) return null;
@@ -177,10 +218,13 @@ export function parseMemory(raw: string): MemoryOut | null {
     return null;
   }
   if (!Array.isArray(v?.facts)) return null;
-  const facts = [...new Set(v.facts.map(keepFact).filter((f: string | null): f is string => !!f))].slice(
-    0,
-    12,
-  ) as string[];
+  const before = new Set(old.map((f) => String(f || "").trim()));
+  const facts = [...new Set(v.facts.map(keepFact).filter((f: string | null): f is string => !!f))]
+    // a reworded old fact is grounded in the old facts
+    .filter((f) =>
+      userText === undefined || before.has(f as string) || grounded(f as string, `${userText}\n${old.join("\n")}`)
+    )
+    .slice(0, 12) as string[];
   const style = keepFact(v.style) ? cut(v.style, 220) : "";
   const out: MemoryOut = { facts, style };
   if (v.nick === "") out.nick = "";
@@ -210,7 +254,8 @@ export async function refreshMemory(user: number, due: any): Promise<boolean> {
   }));
   if (!turns.some((t: any) => t.role === "user")) return false;
   const res = await complete(memoryMessages(due?.profile, turns), MEMORY_AI);
-  const out = res.ok ? parseMemory(res.text) : null;
+  const said = turns.filter((t: any) => t.role === "user").map((t: any) => t.text).join("\n");
+  const out = res.ok ? parseMemory(res.text, said, (due?.profile?.facts || []).map(String)) : null;
   if (!out) {
     await rpc("note", { p_what: "memory_fail" }).catch(() => null);
     return false;

@@ -447,6 +447,8 @@ Deno.test("cron: tags the waiting users once a slot is free", async () => {
     drafts: false,
     photo_week: false,
     reminders: 0,
+    stickers: false,
+    losses: 0,
   });
   const sent = tgCalls(t, "sendMessage");
   assert(sent[0].text.includes('<a href="tg://user?id=501">Ali &lt;b&gt;</a>'), sent[0].text);

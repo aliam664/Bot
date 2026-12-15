@@ -111,7 +111,7 @@ export async function handleUpdate(u: any) {
     if (await askAssistant(u)) return;
     throw Error("ai assistant unavailable");
   }
-  if (isAdminPrivate(m) && (typeof m.text === "string" || m.photo || m.document)) {
+  if (isAdminPrivate(m) && (typeof m.text === "string" || m.photo || m.document || m.sticker)) {
     if (await askAssistant(u)) return;
     // Assistant down: a pasted key must still never reach the analytics logger.
     if (typeof m.text === "string" && KEY_LIKE.test(m.text)) {
@@ -230,8 +230,9 @@ export async function handleUpdate(u: any) {
       return;
     }
 
-    // Questions to the bot → AI help assistant.
-    if (addressesBot(m) && (await askAssistant(u))) return;
+    // Questions to the bot → AI help assistant. Stickers: learned by the assistant (a sticker
+    // replying to the assistant is a chat turn; the others continue the chain).
+    if ((addressesBot(m) || m.sticker) && (await askAssistant(u))) return;
   }
 
   // ── 4. Everything else ───────────────────────────────────────────────────
