@@ -22,6 +22,7 @@ import { embedPendingCards } from "./embed.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
 import { runPhotoWeek } from "./photo_score.ts";
+import { runStickerLearning, runStickerLosses } from "./stickers.ts";
 
 export function backText(users: { user_id: number; name: string }[]) {
   const tags = users.map((u) => `<a href="tg://user?id=${Number(u.user_id)}">${esc(u.name)}</a>`).join("، ");
@@ -37,6 +38,9 @@ export async function runJob() {
   const drafts = await rpc("learn_due").catch(() => false);
   const week = await rpc("photo_week_due").catch(() => false);
   const reminders = await runReminders();
+  const losses = await runStickerLosses().catch((e) => (console.error("ai sticker losses", String(e)), 0));
+  const stickers = await rpc("sticker_learn_due").catch(() => false);
+  if (stickers) await background(() => runStickerLearning().then(() => undefined));
   if (drafts) await background(() => runLearn());
   if (week) await background(() => runPhotoWeek());
   if (learn || vectors) {
@@ -46,7 +50,16 @@ export async function runJob() {
       if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
     });
   }
-  return { ...waiting, knowledge, embeddings: !!vectors, drafts: !!drafts, photo_week: !!week, reminders };
+  return {
+    ...waiting,
+    knowledge,
+    embeddings: !!vectors,
+    drafts: !!drafts,
+    photo_week: !!week,
+    reminders,
+    stickers: !!stickers,
+    losses,
+  };
 }
 
 export async function runAutoJob() {
