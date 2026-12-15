@@ -244,3 +244,40 @@ Deno.test("chat: «یه دست دیگه» is never treated as a repeat", () => {
   );
   assertEquals(chat.repeats("سلام", [{ role: "user", text: "سلام" }, { role: "bot", text: "سلام!" }]), 1);
 });
+
+Deno.test("stickers: «یه استیکر بفرست» is a request; talking about a sticker is not", () => {
+  for (
+    const t of ["یه استیکر بفرست", "استیکر بده", "یکی دیگه استیکر", "استیکر", "بفرست یه استیکر 😂", "sticker send"]
+  ) {
+    assert(st.STICKER_ASK.test(t), t);
+  }
+  for (const t of ["این استیکر چیه", "استیکرت قشنگه", "سلام", "پک استیکر جدید اومده؟"]) {
+    assert(!st.STICKER_ASK.test(t), t);
+  }
+  // the model's own tag when it has stickers, else the friendliest available one
+  assertEquals(st.askedTag(["mock", "wow"], "mock"), "mock");
+  assertEquals(st.askedTag(["mock", "wow"], "laugh"), "wow");
+  assertEquals(st.askedTag(["lose"], null), "lose");
+  assertEquals(st.askedTag([], "laugh"), null);
+});
+
+Deno.test("stickers: a sticker claim without a sticker is dropped («بفرما اینم یه استیکر»)", () => {
+  assertEquals(persona.dropStickerClaims("بفرما اینم یه استیکر 😄", false), "");
+  assertEquals(persona.dropStickerClaims("بیا اینم یه استیکر خفن", false), "");
+  assertEquals(persona.dropStickerClaims("استیکر رو برات فرستادم 😎 حالشو ببر", false), "😎 حالشو ببر");
+  // «اینم یکی دیگه» only counts right after a sticker request
+  assertEquals(persona.dropStickerClaims("اینم یکی دیگه! خوش بگذره", true), "خوش بگذره");
+  assertEquals(persona.dropStickerClaims("اینم یکی دیگه!", false), "اینم یکی دیگه!");
+  assertEquals(
+    persona.dropStickerClaims("اینم یکی دیگه: یه جوک باحال دارم که می‌خوام بگم", true),
+    "اینم یکی دیگه: یه جوک باحال دارم که می‌خوام بگم",
+    "a long sentence is real content",
+  );
+  assertEquals(persona.dropStickerClaims("سلام داداش چطوری؟", true), "سلام داداش چطوری؟");
+});
+
+Deno.test("stickers: the analysis prompt is strict about vulgar stickers; Gemini (vision) first", () => {
+  assert(st.STICKER_PROMPT.includes("When in doubt: false"));
+  assert(st.STICKER_PROMPT.includes("pack title") && st.STICKER_PROMPT.includes("middle finger"));
+  assertEquals(st.LEARN_PER_RUN, 6);
+});

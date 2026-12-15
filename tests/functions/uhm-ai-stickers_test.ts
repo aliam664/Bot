@@ -27,6 +27,7 @@ const handler = await loadHandler(sourceEntry("uhm-ai-assistant"));
 const auto = await import("../../supabase/functions/uhm-ai-assistant/auto.ts");
 const mod = await import("../../supabase/functions/uhm-ai-assistant/moderation.ts");
 const stickers = await import("../../supabase/functions/uhm-ai-assistant/stickers.ts");
+const chat = await import("../../supabase/functions/uhm-ai-assistant/chat.ts");
 
 const run = (s: Omit<Scenario, "name">) => {
   auto.resetAutoCaches();
@@ -99,6 +100,12 @@ const chatDb = (texts: string[], extra: Record<string, unknown> = {}, db: Record
   "rpc:uhm_ai_sticker_pick": { uid: "U9", file_id: "PICK-9", tag: "laugh", intensity: 1 },
   ...db,
 });
+
+/** An RPC that answers `first` once, then an empty list (the queue ran dry). */
+const once = (first: unknown) => {
+  let n = 0;
+  return () => (n++ === 0 ? first : []);
+};
 
 // ─── admin: teach in private ─────────────────────────────────────────────────────────
 Deno.test("stickers: an admin's sticker in private is kept and gets its card with the teach buttons", async () => {
@@ -370,7 +377,7 @@ Deno.test("stickers: the cron labels queued stickers with the AI (admin's words 
     db: {
       "rpc:uhm_ai_wait_take": { available: false },
       "rpc:uhm_ai_sticker_learn_due": true,
-      "rpc:uhm_ai_sticker_take": [{
+      "rpc:uhm_ai_sticker_take": once([{
         uid: "U1",
         file_id: "FILE-1",
         kind: "animated",
@@ -378,7 +385,7 @@ Deno.test("stickers: the cron labels queued stickers with the AI (admin's words 
         note: "وقتی یکی سوتی می‌ده",
         contexts: ["باز باختی"],
         seen: 3,
-      }],
+      }]),
       "rpc:uhm_ai_candidates": [groq],
       "rpc:uhm_ai_sticker_save": true,
     },
@@ -402,4 +409,60 @@ Deno.test("stickers: the cron labels queued stickers with the AI (admin's words 
   assert(prompts[0].includes("وقتی یکی سوتی می‌ده") && prompts[0].includes("باز باختی"), prompts[0]);
   const save = rpcBodies(t, "sticker_save")[0];
   assertEquals([save.p_uid, save.p_tag, save.p_intensity, save.p_safe], ["U1", "mock", 2, true]);
+});
+
+Deno.test("stickers: the cron analyses one sticker at a time, the picture with Gemini first", async () => {
+  const order: string[] = [];
+  const t = await run({
+    request: { headers: job, body: {} },
+    db: {
+      "rpc:uhm_ai_wait_take": { available: false },
+      "rpc:uhm_ai_sticker_learn_due": true,
+      "rpc:uhm_ai_sticker_take": once([{ uid: "U2", file_id: "FILE-2", kind: "static", emoji: "😂", seen: 0 }]),
+      "rpc:uhm_ai_candidates": [
+        { key_id: 7, provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free", secret: FAKE.openrouter },
+        gemini,
+      ],
+      "rpc:uhm_ai_sticker_save": true,
+    },
+    tg: {
+      getFile: { file_id: "FILE-2", file_path: "stickers/file_2.webp", file_size: 4 },
+      "file_2.webp": { __status: 200, __text: "RIFF" },
+    },
+    http: {
+      "generativelanguage.googleapis.com": () => (
+        order.push("gemini"),
+          answer(JSON.stringify({ tag: "laugh", meaning: "خنده", use_when: "", avoid: "", intensity: 1, safe: true }))
+      ),
+      "openrouter.ai": () => (order.push("openrouter"), { __status: 200, __body: { choices: [{ message: {} }] } }),
+    },
+  });
+  assertEquals(order, ["gemini"]);
+  assertEquals(rpcBodies(t, "sticker_take").map((b) => b.p_limit), [1, 1], "one at a time until the queue is empty");
+  assertEquals(rpcBodies(t, "sticker_save")[0].p_tag, "laugh");
+});
+
+Deno.test("stickers: «یه استیکر بفرست» → a sticker even when the model named none (no member cool-down)", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("یه استیکر بفرست") },
+    db: chatDb(["یه استیکر بفرست"]),
+    tg: { sendSticker: { message_id: 6102, chat: { id: GROUP } } },
+    http: { "generativelanguage.googleapis.com": () => out({ reply: "", sticker: null }) },
+  });
+  const pick = rpcBodies(t, "sticker_pick")[0];
+  assertEquals([pick.p_tag, pick.p_reason], ["laugh", "ask"]);
+  assertEquals(tgCalls(t, "sendSticker")[0].sticker, "PICK-9");
+  assertEquals(groupSends(t).length, 0, "the sticker is the answer");
+});
+
+Deno.test("stickers: asked, but none is free → no «بفرما اینم یه استیکر», a short honest line", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("یکی دیگه استیکر") },
+    db: chatDb(["یکی دیگه استیکر"], {}, { "rpc:uhm_ai_sticker_pick": null }),
+    http: {
+      "generativelanguage.googleapis.com": () => out({ reply: "بفرما اینم یه استیکر دیگه 😄", sticker: "laugh" }),
+    },
+  });
+  assertEquals(tgCalls(t, "sendSticker").length, 0);
+  assertEquals(groupSends(t)[0].text, chat.NO_STICKER_TEXT);
 });

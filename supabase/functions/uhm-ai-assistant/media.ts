@@ -91,6 +91,29 @@ export async function archivePhotos(cardId: number, photos: Photo[]): Promise<Ph
   return out;
 }
 
+/** Reads a stored object back (the bot's own copy of a photo). Null when missing / too big. */
+export async function downloadObject(
+  bucket: string,
+  path: string,
+  maxBytes: number,
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; path: string } | null> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${path}`, {
+      headers: storageHeaders(),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return null;
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return bytes.length && bytes.length <= maxBytes ? { bytes, path } : null;
+  } catch (e) {
+    console.error("storage download failed", bucket, String(e));
+    return null;
+  }
+}
+
 /** A link to a stored object, valid for 10 minutes (Telegram can fetch it). */
 export async function signedUrl(path: string, bucket = BUCKET): Promise<string | null> {
   try {
