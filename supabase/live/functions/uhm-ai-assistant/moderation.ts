@@ -19,7 +19,7 @@ import { callTelegram } from "../_shared/telegram.ts";
 import { playerName } from "../_shared/text.ts";
 import { notifyAdmins, rpc, sendAssistant, tgQuiet } from "./clients.ts";
 import { BOT_ID } from "./config.ts";
-import { esc } from "./text.ts";
+import { clip, esc } from "./text.ts";
 
 export type ModLevel = "none" | "mild" | "medium" | "severe";
 export type ModMode = "off" | "warn" | "on";
@@ -175,7 +175,7 @@ export interface Offence {
   reason: string;
 }
 
-const firstName = (u: any) => String(u?.first_name || playerName(u) || "دوست").trim().slice(0, 30);
+const firstName = (u: any) => clip(String(u?.first_name || playerName(u) || "دوست").trim(), 30);
 
 export const warnText = (u: any) => `⚠️ ${firstName(u)} جان، بیا محترمانه گپ بزنیم 🙂 دفعه‌ی بعد ۳۰ ثانیه سکوت می‌گیری.`;
 export const muteText = (u: any) => `🤐 ${firstName(u)} جان، ۳۰ ثانیه استراحت… بعدش دوباره با هم گپ می‌زنیم.`;
@@ -201,7 +201,7 @@ export async function punish(
 ): Promise<"none" | "warn" | "mute" | "ignore" | "admin" | "failed"> {
   const chat = Number(m.chat.id), user = Number(m.from.id);
   const name = playerName(m.from);
-  const body = String(m.text ?? m.caption ?? "").slice(0, 500);
+  const body = clip(m.text ?? m.caption ?? "", 500);
   const log = (action: string, ignoreSec?: number) =>
     rpc("offense_add", {
       p_chat: chat,
@@ -258,7 +258,7 @@ export async function punish(
   if (o.level === "severe" && done !== "admin") {
     await notifyAdmins(
       `🛡 <b>تخلف شدید علیه ربات</b>\n👤 ${esc(name)} (<code>${user}</code>)\n` +
-        `📌 دلیل: ${esc(o.reason || LEVEL_FA[o.level])}\n💬 «${esc(body.slice(0, 200))}»\n` +
+        `📌 دلیل: ${esc(o.reason || LEVEL_FA[o.level])}\n💬 «${esc(clip(body, 200))}»\n` +
         `اقدام: ${deleted ? "پیام پاک شد · " : ""}${
           done === "mute" ? "۳۰ ثانیه سکوت" : done === "warn" ? "اخطار" : "۳۰ ثانیه نادیده"
         }`,

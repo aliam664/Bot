@@ -20,6 +20,7 @@ import { downloadFile } from "./media.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import type { RichMessage } from "./providers.ts";
 import { MAX_IMAGE_BYTES, mimeOf, toBase64 } from "./vision.ts";
+import { clip } from "./text.ts";
 
 export const TAGS = ["laugh", "mock", "wow", "ok", "win", "lose", "sulk", "bye"] as const;
 export type Tag = typeof TAGS[number];
@@ -94,7 +95,7 @@ export function stickerOf(m: any): StickerInfo | null {
     uid: String(s.file_unique_id).slice(0, 64),
     file_id: String(s.file_id),
     set: s.set_name ? String(s.set_name).slice(0, 64) : null,
-    emoji: String(s.emoji || "").slice(0, 16),
+    emoji: clip(s.emoji || "", 16),
     kind: s.is_video ? "video" : s.is_animated ? "animated" : "static",
     thumb: (s.thumbnail || s.thumb)?.file_id ? String((s.thumbnail || s.thumb).file_id) : null,
   };

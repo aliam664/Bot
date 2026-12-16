@@ -28,6 +28,7 @@ import { feedbackCallback, isLearn, learnInGroup } from "./kb_group.ts";
 import { autoFeedback } from "./auto.ts";
 import { checkLog, isLogFile } from "./log_check.ts";
 import { chatTrigger, runChat } from "./chat.ts";
+import { clip } from "./text.ts";
 import { recordSticker, stickerOf, stickerTurnText } from "./stickers.ts";
 import {
   isPhotosCommand,
@@ -115,7 +116,7 @@ export async function handleUpdate(u: any): Promise<boolean> {
         p_chat: m.chat.id,
         p_user: m.from.id,
         p_message: m.message_id,
-        p_text: ct.text.slice(0, 1200),
+        p_text: clip(ct.text, 1200),
         p_reply_to: ct.replyTo,
         p_mentioned: ct.mentioned,
       }).catch(() => null);
