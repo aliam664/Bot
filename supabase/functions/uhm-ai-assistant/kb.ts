@@ -200,14 +200,30 @@ export interface Photo {
   file_id: string;
   uid?: string | null;
   path?: string | null;
+  /** A smaller size of the same photo for the AI (longest side ≤ AI_SIDE): quicker to download and upload. */
+  view?: string | null;
 }
+
+/** Longest side of the copy the AI looks at (Telegram keeps 90 / 320 / 800 / 1280 / 2560 px sizes). */
+export const AI_SIDE = 1280;
 
 export const textOf = (m: any) => String(m?.text ?? m?.caption ?? "").trim();
 
 /** The (largest) photo of a message, or an image sent as a file. */
 export function photoOf(m: any): Photo | null {
   const p = Array.isArray(m?.photo) && m.photo.length ? m.photo[m.photo.length - 1] : null;
-  if (p?.file_id) return { file_id: p.file_id, uid: p.file_unique_id || null };
+  if (p?.file_id) {
+    // the largest size that is not bigger than AI_SIDE (the original when all are bigger / unknown)
+    const fit = (m.photo as any[]).filter((x) =>
+      x?.file_id && Math.max(Number(x.width) || 0, Number(x.height) || 0) > 0 &&
+      Math.max(Number(x.width), Number(x.height)) <= AI_SIDE
+    ).pop();
+    return {
+      file_id: p.file_id,
+      uid: p.file_unique_id || null,
+      ...(fit && fit.file_id !== p.file_id ? { view: fit.file_id } : {}),
+    };
+  }
   const d = m?.document;
   if (d?.file_id && String(d.mime_type || "").startsWith("image/")) {
     return { file_id: d.file_id, uid: d.file_unique_id };

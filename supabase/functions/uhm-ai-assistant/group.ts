@@ -5,7 +5,7 @@
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
-import { notifyAdmins, rpc, sendAssistant, tgQuiet } from "./clients.ts";
+import { notifyAdmins, rpc, sendAssistant, sendGroup, tgQuiet } from "./clients.ts";
 import { ANSWER_KEEP_MIN, BOT_ID, isAdminUser, KNOWLEDGE_VERSION, MAX_QUESTION_CHARS } from "./config.ts";
 import {
   buildKbMessages,
@@ -199,13 +199,24 @@ const typing = (m: any) =>
  * A photo for the assistant: cached by photo + caption; one question of the user's limit
  * covers the picture description and the answer.
  */
+/** Sent the moment a photo is being looked at (deleted when the answer comes). */
+export const LOOKING_TEXT = "📸 دارم نگاه می‌کنم…";
+
 export async function answerPhoto(m: any, caption: string, photo: Photo) {
   if (caption.length > MAX_QUESTION_CHARS) return tooLong(m);
   const key = await sha256Hex(`v${KNOWLEDGE_VERSION}|img|${photo.uid || photo.file_id}|${normalizeQuestion(caption)}`);
   if (await fromCache(m, await rpc("cache_get", { p_hash: key }).catch(() => null))) return;
   if (!(await takeQuota(m))) return;
+  // at once: the member sees the photo is being looked at (gone when the answer comes)
+  const status = await sendGroup({
+    chat_id: m.chat.id,
+    text: LOOKING_TEXT,
+    reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+    ...(m.is_topic_message && m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}),
+  }, 5).catch(() => null);
   await typing(m);
   const seen = await describePhoto(photo, caption);
+  if (status?.message_id) await tgQuiet("deleteMessage", { chat_id: m.chat.id, message_id: status.message_id });
   if (seen.ok) await rpc("note", { p_what: "photo" }).catch(() => null);
   if (seen.ok && !seen.unrelated) {
     return answerGroup(m, withPhoto(caption, seen.text), { prepaid: true, alsoCache: key });

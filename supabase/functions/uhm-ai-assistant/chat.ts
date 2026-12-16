@@ -5,13 +5,20 @@
 // assistant's own messages).
 //
 //   push     the message is stored as pending (uhm_ai_chat_push); "typing…" at once
-//   debounce 1.5 s later only the member's newest pending message answers — with the texts
-//            of the others merged in (uhm_ai_chat_claim also gives the memory: the last 10
-//            turns within 45 minutes)
-//   one call persona.ts: reply + route (chat / bot guide / Assetto Corsa cards / bored → a
-//            game) + behaviour label; Gemini Flash first, then Groq (target < 5 s)
-//   send     polished reply, deleted after chat_keep_min (15) minutes; a reply to it is
-//            again a chat turn. A label other than "none" goes to moderation.ts instead.
+//   debounce a message that looks finished (a question mark, «!», an emoji, a sticker, a
+//            sentence of 4+ words) waits only 0.3 s, a short unfinished one 1.2 s; then only
+//            the member's newest pending message answers — with the texts of the others merged
+//            in (uhm_ai_chat_claim also gives the memory: the last 10 turns within 45 minutes)
+//   one call persona.ts: behaviour label FIRST, then route (chat / bot guide / Assetto Corsa
+//            cards / bored → a game), act, sticker and the reply LAST; thinking "minimal",
+//            at most 500 tokens, a compact prompt (the games guide and the full self-knowledge
+//            only when the message is about them). The race (pool.ts): when the first model
+//            has not written anything for 2.5 s the next one starts too; the first to write wins.
+//   live     the reply streams (live.ts): the first words go out as soon as the model has
+//            written them, then the same message is edited about once a second; only after
+//            "mod":"none" was written (a turn aimed at the bot never shows a wrong text).
+//   send     polished reply (the last edit), deleted after chat_keep_min (15) minutes; a reply
+//            to it is again a chat turn. A label other than "none" goes to moderation.ts.
 //   self     the assistant knows everything it can (and can not) do, with the live settings
 //            (self.ts) — it never invents a feature, a meaning or a fact
 //   memory   every member's long-term profile (facts, nickname, style; memory.ts) goes into the
@@ -45,11 +52,15 @@ import {
   type ChatOut,
   dropFakeActs,
   dropStickerClaims,
+  needsGuide,
+  needsSelf,
   parseChatOut,
   polish,
+  streamableReply,
   type Turn,
 } from "./persona.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
+import { liveMode, LiveReply } from "./live.ts";
 import { faNum, normalizeQuestion, sha256Hex } from "./text.ts";
 import { isPre, runPost, runPre, tehranStamp } from "./actions.ts";
 import {
@@ -64,7 +75,7 @@ import {
   styleHint,
   styleStats,
 } from "./memory.ts";
-import { liveOf, selfKnowledge } from "./self.ts";
+import { liveOf, selfBrief, selfKnowledge } from "./self.ts";
 import {
   askedTag,
   asTag,
@@ -79,8 +90,23 @@ import {
   TAG_FA,
 } from "./stickers.ts";
 
-/** One member's messages within this time are answered together. */
-export const CHAT_DEBOUNCE_MS = 1500;
+/** One member's messages within this time are answered together (a short, unfinished message). */
+export const CHAT_DEBOUNCE_MS = 1200;
+/** …and a message that looks finished waits only this long (a quick second message still joins). */
+export const CHAT_DEBOUNCE_DONE_MS = 300;
+
+/** Ends like a finished message: ? ! . … an emoji or a closing bracket / quote. */
+const DONE_END = /(?:[؟?!.…»)\]]|\p{Extended_Pictographic}|\uFE0F)\s*$/u;
+
+/** How long to wait for more messages of the same member before answering. */
+export function debounceFor(t: ChatTrigger): number {
+  const text = String(t.text || "").trim();
+  if (t.sticker || !text) return CHAT_DEBOUNCE_DONE_MS;
+  if (DONE_END.test(text)) return CHAT_DEBOUNCE_DONE_MS;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words >= 4) return CHAT_DEBOUNCE_DONE_MS; // a whole sentence
+  return CHAT_DEBOUNCE_MS;
+}
 /** Cards given to a chat turn that looks technical. */
 export const CHAT_CARDS = 3;
 
@@ -126,18 +152,29 @@ export function chatTrigger(m: any): ChatTrigger | null {
 
 const stickerName = (tag: Tag) => TAG_FA[tag];
 
-/** Thinking models that never answered a chat turn in time (seen live: 0 of 16). */
-export const SLOW_FOR_CHAT = /^gemini-[3-9][\d.]*-flash(?:-preview[\w-]*)?$/;
+/**
+ * Models never used for a chat turn: Gemini 4 Hydrogen always thinks (a short answer comes back
+ * empty), Gemma 4 26B needs ~14 s and writes its thoughts (measured 2026-12-15). The slower
+ * Gemini flash versions (3.7 / 3.8) are ranked after the quick ones instead (providers.ts).
+ */
+export const SLOW_FOR_CHAT = /hydrogen|^gemma-4-26b/;
 
-const CHAT_AI: CompleteOptions = {
-  maxTokens: 800,
-  budgetMs: 13_000,
+/** The answer must start within this long, or the next model joins the race. */
+export const CHAT_RACE_MS = 2_500;
+
+export const CHAT_AI: CompleteOptions = {
+  // a JSON with a reply of 1–5 lines; thinking "minimal" (Gemini 3 flash) / "low" (gpt-oss)
+  maxTokens: 500,
+  budgetMs: 14_000,
   callTimeoutMs: 7_000,
-  attempts: 3,
+  attempts: 4,
   raw: true,
   temperature: 0.75,
   prefer: ["gemini", "groq"],
   skip: SLOW_FOR_CHAT,
+  tier: "chat",
+  effort: "minimal",
+  raceAfterMs: CHAT_RACE_MS,
 };
 
 /** A message that asks for a score — answered with how to send a photo when there is none. */
@@ -222,8 +259,9 @@ export function repeats(text: string, memory: Turn[]): number {
 
 /** The whole chat turn (after the response: EdgeRuntime.waitUntil). */
 export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
+  const started = Date.now();
   await typing(m);
-  await sleep(CHAT_DEBOUNCE_MS);
+  await sleep(debounceFor(t));
   const c = await rpc("chat_claim", { p_id: pendingId, p_unlimited: isAdminUser(m.from) }).catch(() => null);
   if (!c) return; // a newer message of the same member answers (this text is merged into it)
   const target = Number(c.message_id) || m.message_id;
@@ -270,8 +308,15 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     if (due?.due) memoryDue = due;
     return { message_id: messageId };
   };
+  /** The streamed message (when the reply was shown live) gets its final text instead of a new one. */
+  let streamed: LiveReply | null = null;
   const finish = async (reply: string, kind: string, extra: Record<string, unknown> = {}, keep = keepMin) => {
-    const sent = await sendGroup(replyBody(m, target, reply, extra), keep).catch(() => null);
+    // the streamed message gets the final text (finish sends a normal one when nothing was shown)
+    const lr = streamed;
+    streamed = null; // only the reply itself; later messages are new ones
+    const sent = lr
+      ? await lr.finish(reply, extra, keep)
+      : await sendGroup(replyBody(m, target, reply, extra), keep).catch(() => null);
     if (!sent?.message_id) return null;
     await recordSent(Number(sent.message_id), reply.replace(/<[^>]+>/g, ""), kind);
     return sent;
@@ -328,7 +373,9 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     : (Array.isArray(c.stickers) ? c.stickers : []).map(String);
   const quotedText = repliedText(m);
   const extra = {
-    self: selfKnowledge(live),
+    // the full self-knowledge / games guide only when the message is about them (a small prompt is faster)
+    self: needsSelf(text) || needsSelf(quotedText || "") ? selfKnowledge(live) : selfBrief(live),
+    guide: needsGuide(text, quotedText || ""),
     profile: profileBlock(profile),
     style: styleHint(profile, finglish),
     notes,
@@ -357,12 +404,33 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   };
 
   await typing(m);
-  const res = await complete(buildChatMessages(text || EMPTY_TEXT, ctx, memory, cards, extra), CHAT_AI);
+  // Live: the reply shows while it is written — not for a repeated text (the reply may be
+  // dropped), a vulgar one (the back-up filter may punish) or a sticker request.
+  const stream = !again && !isRude(text) && !STICKER_ASK.test(text)
+    ? new LiveReply({ mode: liveMode(m.chat.id), body: replyBody(m, target, ""), keepMin })
+    : null;
+  const res = await complete(buildChatMessages(text || EMPTY_TEXT, ctx, memory, cards, extra), {
+    ...CHAT_AI,
+    ...(stream ? { onText: (raw: string) => stream.push(streamableReply(raw) || "") } : {}),
+  });
+  /** The turn ends without the streamed text: whatever was shown (or is on its way) goes. */
+  const shown = async () => {
+    await stream?.cancel();
+  };
   if (!res.ok) {
+    await shown();
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: res.exhausted ? "chat_busy" : "chat_fail" }).catch(() => null);
     return say(res.exhausted ? BUSY_TEXT : FAIL_TEXT);
   }
+  const timing = () =>
+    rpc("latency_add", {
+      p_kind: "chat",
+      p_first: stream?.shownAt ? stream.shownAt - started : Date.now() - started,
+      p_total: Date.now() - started,
+      p_provider: res.provider,
+      p_model: res.model,
+    }).catch(() => null);
   const out: ChatOut | null = parseChatOut(res.text, cards.length);
   if (out && !stickerTags.includes(out.sticker as string)) out.sticker = null;
   // «یه استیکر بفرست»: a sticker goes out even when the model named none / one without stickers
@@ -372,6 +440,7 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     out.sticker = askedTag(stickerTags, null);
   }
   if (!out || (!out.reply && out.mod === "none" && !out.act && !out.sticker)) {
+    await shown();
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: "chat_fail" }).catch(() => null);
     return say(FAIL_TEXT);
@@ -379,6 +448,7 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
 
   // Behaviour: only what is aimed at the bot (the label says so); the reply is not sent then.
   if (out.mod !== "none" && c.mod !== "off") {
+    await shown(); // never happens: nothing is shown before "mod":"none"
     const done = await punish(
       { ...m, message_id: target },
       { level: out.mod, reason: out.why },
@@ -409,6 +479,7 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   // the bot must not say the very same thing twice in a row
   const lastBot = [...memory].reverse().find((x) => x.role === "bot");
   if (again && lastBot && sameText(lastBot.text, reply) && !out.act) {
+    await shown();
     await rpc("note", { p_what: "chat_repeat" }).catch(() => null);
     return;
   }
@@ -425,6 +496,7 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   if (!reply && !picked && askedSticker && !out.act) reply = NO_STICKER_TEXT;
   if (!reply && !picked) {
     // nothing left to say (the claim was dropped, or no sticker of that feeling is free)
+    await shown();
     if (!out.act) {
       await rpc("note", { p_what: "chat_fail" }).catch(() => null);
       return say(FAIL_TEXT);
@@ -433,6 +505,7 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   }
   let sent: any = null;
   if (reply) {
+    streamed = stream;
     sent = await finish(
       reply,
       out.route,
@@ -440,7 +513,8 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
       keep,
     );
     if (!sent?.message_id) return;
-  }
+    await timing();
+  } else await shown(); // a sticker alone answers
   if (picked) {
     // with a text: right after it, as a reply to the member; alone: it is the answer
     const st = await sendSticker(

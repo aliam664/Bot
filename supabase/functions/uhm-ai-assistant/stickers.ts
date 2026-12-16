@@ -249,6 +249,8 @@ const STICKER_AI: CompleteOptions = {
   // models mostly time out or answer empty (seen live) and ate the whole budget. Slots that keep
   // failing come last anyway (uhm_ai_candidates → shaky).
   prefer: ["gemini", "groq", "openrouter", "cloudflare"],
+  // background work: never the chat reserve (uhm_ai_candidates)
+  tier: "bg",
 };
 
 const cut = (s: unknown, n: number) => {
@@ -328,12 +330,13 @@ async function pictureOf(it: any): Promise<string | null> {
   return `data:${mimeOf(f.path)};base64,${toBase64(f.bytes)}`;
 }
 
-/** One sticker analysed and saved; false = try again later. */
-export async function analyzeSticker(it: any): Promise<boolean> {
+/** One sticker analysed and saved; false = try again later; "busy" = no background slot is free now. */
+export async function analyzeSticker(it: any): Promise<boolean | "busy"> {
   const picture = await pictureOf(it).catch(() => null);
   // without a picture only the emoji, the admin's words or the situations can tell
   if (!picture && !it.note && !(Array.isArray(it.contexts) && it.contexts.length) && !it.emoji) return false;
   const res = await complete(stickerMessages(it, picture), { ...STICKER_AI, vision: !!picture });
+  if (!res.ok && res.untried) return "busy";
   const label = res.ok ? parseStickerLabel(res.text) : null;
   if (!label) return false;
   return !!(await rpc("sticker_save", {
@@ -359,6 +362,7 @@ export async function runStickerLearning(limit = LEARN_PER_RUN, budgetMs = LEARN
     const it = items[0];
     if (!it?.uid) break;
     const ok = await analyzeSticker(it).catch((e) => (console.error("ai sticker", String(e)), false));
+    if (ok === "busy") break; // the background share of the limits is used up: later
     if (ok) {
       done++;
       await rpc("note", { p_what: "sticker_learned" }).catch(() => null);

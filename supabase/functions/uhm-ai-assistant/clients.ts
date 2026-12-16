@@ -50,6 +50,11 @@ export async function trackGroup(chat: number, sent: any, keepMin: number) {
   }
 }
 
+/** A tracked group message stays longer (a streamed chat reply that became a card answer). */
+export async function keepLonger(chat: number, message: number, keepMin: number) {
+  if (Number(chat) < 0 && keepMin > 5) await cleanup.extend(Number(chat), message, keepMin);
+}
+
 /** Send a group message and let uhm-group-cleanup delete it after `keepMin` minutes. */
 export async function sendGroup(body: Record<string, any>, keepMin: number) {
   const sent = await tg("sendMessage", body);

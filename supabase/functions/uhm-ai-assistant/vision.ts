@@ -22,6 +22,8 @@ const VISION: CompleteOptions = {
   raw: true,
   temperature: 0.2,
   vision: true,
+  tier: "chat", // a member waits for it
+  effort: "minimal",
 };
 
 export const VISION_PROMPT =
@@ -67,7 +69,9 @@ export type Seen =
 
 /** Downloads the photo and lets a vision model describe it. */
 export async function describePhoto(photo: Photo, caption: string): Promise<Seen> {
-  const f = await downloadFile(photo.file_id, MAX_IMAGE_BYTES);
+  // the ≤1280 px copy: quicker to download and to upload, the text in it is still readable
+  const f = (photo.view ? await downloadFile(photo.view, MAX_IMAGE_BYTES) : null) ||
+    await downloadFile(photo.file_id, MAX_IMAGE_BYTES);
   if (!f) return { ok: false, reason: "download" };
   const res = await complete(
     visionMessages(caption, `data:${mimeOf(f.path)};base64,${toBase64(f.bytes)}`),

@@ -169,6 +169,7 @@ export const JUDGE_CALL: CompleteOptions = {
   attempts: 3,
   raw: true,
   temperature: 0,
+  tier: "bg",
 };
 
 export type Verified = { ok: true; checks: Check[]; tokens: number } | { ok: false };

@@ -23,7 +23,12 @@ export interface ModelPick {
 interface Pattern {
   re: RegExp;
   rank: number;
+  /** How many versions of this pattern to keep (newest first; default 1) — each Gemini model has its own quota. */
+  n?: number;
 }
+
+/** How much the model may think: `minimal` for a quick chat turn, `low` otherwise. */
+export type Effort = "minimal" | "low";
 
 export interface Provider {
   id: ProviderId;
@@ -39,7 +44,16 @@ export interface Provider {
   /** Used when the model list cannot be fetched. */
   defaults: ModelPick[];
   /** Extra request fields for a model (e.g. low reasoning effort for speed). */
-  extra(model: string): Record<string, unknown>;
+  extra(model: string, effort?: Effort): Record<string, unknown>;
+  /** Models kept per key (rankModels; default 3). */
+  maxModels?: number;
+  /**
+   * The largest request (estimated prompt + answer tokens) a slot takes; bigger ones skip the
+   * provider instead of failing (Groq free: 8K tokens a minute — one big prompt answered 413).
+   */
+  maxRequestTokens?: number;
+  /** Streams report the token usage only when asked (stream_options.include_usage). */
+  streamUsage?: boolean;
   /** When a daily quota of this provider resets. */
   dailyReset(now: Date): Date;
   /** Which limit a 429 hits: the model of this key, or the whole key/account. */
@@ -87,18 +101,30 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     chatUrl: () => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     token: (s) => s,
     modelsUrl: () => "https://generativelanguage.googleapis.com/v1beta/openai/models",
+    // Every model has its own free quota (per project), so a key keeps up to 10 of them, the
+    // quick ones first. Measured 2026-12-15 (a Persian sentence, ~300 tokens): 3.1 / 3.5 flash-lite,
+    // 3 flash preview, 3.5 / 3.6 flash answer in 1–4 s with "minimal" thinking; 3.7 / 3.8 flash
+    // refuse "minimal" (400) and with "low" often ran out of time; Gemma 4 26B needs ~14 s (and
+    // writes its thoughts), 31B is often overloaded (503); Gemini 4 Hydrogen always thinks (with a
+    // small max_tokens the answer is empty) — last. 2.5 flash-lite is gone for new keys (404).
     patterns: [
-      { re: /^gemini-\d+(?:\.\d+)?-flash-lite(?:-preview(?:-[\d-]+)?)?$/, rank: 10 },
-      { re: /^gemini-\d+(?:\.\d+)?-flash(?:-preview(?:-[\d-]+)?)?$/, rank: 15 },
-      { re: /^gemma-4-31b-it$/, rank: 20 },
-      { re: /^gemma-4-[0-9a-z-]+-it$/, rank: 21 },
+      { re: /^gemini-\d+(?:\.\d+)?-flash-lite(?:-preview(?:-[\d-]+)?)?$/, rank: 10, n: 2 },
+      { re: /^gemini-3(?:\.[0-6])?-flash(?:-preview(?:-[\d-]+)?)?$/, rank: 14, n: 3 },
+      { re: /^gemini-\d+(?:\.\d+)?-flash(?:-preview(?:-[\d-]+)?)?$/, rank: 19, n: 2 },
+      { re: /^gemma-4-31b-it$/, rank: 22 },
+      { re: /^gemma-4-[0-9a-z-]+-it$/, rank: 23 },
+      { re: /^gemini-\d+-hydrogen(?:-preview(?:-[\d-]+)?)?$/, rank: 25 },
       { re: /^gemma-3-27b-it$/, rank: 28 },
     ],
-    defaults: [{ model: "gemini-2.5-flash-lite", rank: 10 }, { model: "gemma-3-27b-it", rank: 28 }],
-    extra: (m) =>
+    maxModels: 10,
+    defaults: [{ model: "gemini-3.1-flash-lite", rank: 10 }, { model: "gemma-4-31b-it", rank: 22 }],
+    // "none" hung for 20 s on 3.6 / 3.7 flash; a model that refuses "minimal" gets "low" (callChat).
+    extra: (m, effort) =>
       /^gemini-2\.5-flash/.test(m)
         ? { reasoning_effort: "none" }
-        : /^gemini-[3-9]/.test(m)
+        : /^gemini-3(?:\.[0-6])?-flash/.test(m)
+        ? { reasoning_effort: effort || "low" }
+        : /^gemini-/.test(m)
         ? { reasoning_effort: "low" }
         : {},
     // Google resets the requests-per-day quota at midnight Pacific time.
@@ -122,8 +148,11 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
       { re: /^openai\/gpt-oss-20b$/, rank: 22 },
       { re: /^meta-llama\/llama-4-(?:maverick|scout)[0-9a-z.\-]*$/, rank: 23 },
     ],
-    defaults: [{ model: "openai/gpt-oss-120b", rank: 12 }, { model: "llama-3.3-70b-versatile", rank: 18 }],
+    defaults: [{ model: "openai/gpt-oss-120b", rank: 12 }, { model: "openai/gpt-oss-20b", rank: 22 }],
     extra: (m) => (/gpt-oss/.test(m) ? { reasoning_effort: "low" } : {}),
+    // Free tier (2026-12): 30 requests and 8K tokens a minute, 1000 requests / 200K tokens a day.
+    maxRequestTokens: 7000,
+    streamUsage: true,
     dailyReset: (now) => nextMidnight("UTC", now),
     // Groq limits are per organization and model.
     limitScope: () => "model",
@@ -337,19 +366,26 @@ export function detectKey(text: string, forced?: ProviderId | null): DetectedKey
 
 // ─── model ranking ───────────────────────────────────────────────────────────────────
 /**
- * Picks the best model of every pattern (newest version first, stable before preview)
- * and returns the `max` best ranked ones.
+ * Picks the best model(s) of every pattern (newest version first, stable before preview; a
+ * pattern's `n` keeps that many versions) and returns the `max` best ranked ones.
  */
-export function rankModels(p: Provider, ids: string[], max = 3): ModelPick[] {
+export function rankModels(p: Provider, ids: string[], max = p.maxModels ?? 3): ModelPick[] {
   const clean = [...new Set(ids.map((id) => String(id).replace(/^models\//, "")))];
   const picks: ModelPick[] = [];
-  for (const { re, rank } of p.patterns) {
+  for (const { re, rank, n = 1 } of p.patterns) {
     const hits = clean.filter((id) => re.test(id) && !picks.some((x) => x.model === id));
     if (!hits.length) continue;
     hits.sort((a, b) =>
       version(b) - version(a) || Number(/preview/.test(a)) - Number(/preview/.test(b)) || a.localeCompare(b)
     );
-    picks.push({ model: hits[0], rank });
+    // one model per version (`3.5-flash` before `3.5-flash-preview-09`), newer ones a step later
+    const seen = new Set<number>();
+    for (const id of hits) {
+      if (seen.size >= n) break;
+      if (seen.has(version(id))) continue;
+      seen.add(version(id));
+      picks.push({ model: id, rank: rank + seen.size - 1 });
+    }
   }
   return picks.sort((a, b) => a.rank - b.rank).slice(0, max);
 }
@@ -378,16 +414,85 @@ export interface CallResult {
   headers: Headers;
   /** Total tokens of the call when the provider reports them. */
   tokens?: number;
+  /** Milliseconds until the first text arrived (streams) or the whole answer (no stream). */
+  firstMs?: number;
+  /** Stopped by the caller (another slot won the race): not the slot's fault. */
+  aborted?: boolean;
 }
 
-/** One chat completion. Never throws: network errors / timeouts become status 0. */
+export interface CallOptions {
+  maxTokens: number;
+  /** Until the first text (streams) / the whole answer. */
+  timeoutMs: number;
+  /** Streams: the whole answer may take this long once the text has started (default timeoutMs). */
+  totalMs?: number;
+  temperature?: number;
+  effort?: Effort;
+  /** Stream the answer (SSE); `onText` gets the whole text so far after every piece. */
+  stream?: boolean;
+  onText?: (text: string) => void;
+  /** The caller gives up (a race was won by another slot). */
+  signal?: AbortSignal;
+}
+
+/** Rough token count of a prompt (Persian ≈ 2.5 characters a token, Latin ≈ 4). */
+export function estimateTokens(messages: RichMessage[]): number {
+  let n = 0;
+  for (const m of messages) {
+    const parts = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+    for (const part of parts as ContentPart[]) {
+      if (part.type === "text") {
+        const latin = (part.text.match(/[ -~]/g) || []).length;
+        n += Math.ceil((part.text.length - latin) / 2.3 + latin / 3.8);
+      } else n += 1100; // an image
+    }
+    n += 4;
+  }
+  return n;
+}
+
+/** Thinking level refused by the model (Gemini Hydrogen: "Thinking level MINIMAL is not supported"). */
+const EFFORT_REFUSED = /thinking level|reasoning[_ ]effort|thinking_level|reasoning effort/i;
+
+/**
+ * One chat completion. Never throws: network errors / timeouts become status 0. With `stream`
+ * the answer is read as server-sent events (a provider that answers plain JSON works too).
+ */
 export async function callChat(
   p: Provider,
   secret: string,
   model: string,
   messages: RichMessage[],
-  opts: { maxTokens: number; timeoutMs: number; temperature?: number },
+  opts: CallOptions,
 ): Promise<CallResult> {
+  const r = await callOnce(p, secret, model, messages, opts);
+  if (!r.ok && r.status === 400 && opts.effort === "minimal" && EFFORT_REFUSED.test(r.body)) {
+    return await callOnce(p, secret, model, messages, { ...opts, effort: "low" });
+  }
+  return r;
+}
+
+async function callOnce(
+  p: Provider,
+  secret: string,
+  model: string,
+  messages: RichMessage[],
+  opts: CallOptions,
+): Promise<CallResult> {
+  const started = Date.now();
+  const ctl = new AbortController();
+  let timedOut = false;
+  let timer = setTimeout(() => (timedOut = true, ctl.abort()), opts.timeoutMs);
+  const stop = () => ctl.abort();
+  if (opts.signal?.aborted) ctl.abort();
+  opts.signal?.addEventListener("abort", stop);
+  const fail = (status: number, body: string, headers = new Headers()): CallResult => ({
+    ok: false,
+    status,
+    text: "",
+    body,
+    headers,
+  });
   try {
     const res = await fetch(p.chatUrl(secret), {
       method: "POST",
@@ -397,49 +502,105 @@ export async function callChat(
         messages,
         max_tokens: opts.maxTokens,
         temperature: opts.temperature ?? 0.3,
-        ...p.extra(model),
+        ...p.extra(model, opts.effort),
+        ...(opts.stream ? { stream: true, ...(p.streamUsage ? { stream_options: { include_usage: true } } : {}) } : {}),
       }),
-      signal: AbortSignal.timeout(opts.timeoutMs),
+      signal: ctl.signal,
     });
-    const body = await res.text();
-    if (!res.ok) return { ok: false, status: res.status, text: "", body, headers: res.headers };
-    let data: any;
-    try {
-      data = JSON.parse(body);
-    } catch (_) {
-      return { ok: false, status: 502, text: "", body: "invalid json", headers: res.headers };
+    const type = res.headers.get("content-type") || "";
+    if (!res.ok || !opts.stream || !res.body || !/event-stream/i.test(type)) {
+      const body = await res.text();
+      if (!res.ok) return fail(res.status, body, res.headers);
+      const done = parseWhole(body, res.headers);
+      if (done.ok && done.text) opts.onText?.(done.text);
+      return { ...done, firstMs: Date.now() - started };
     }
-    // OpenRouter may answer 200 with an error object.
-    if (data?.error) {
-      const code = Number(data.error.code);
-      return {
-        ok: false,
-        status: code >= 400 && code < 600 ? code : 502,
-        text: "",
-        body: JSON.stringify(data),
-        headers: res.headers,
-      };
+    // server-sent events: "data: {...}" lines, "data: [DONE]" at the end
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "", text = "", tokens = 0, firstMs: number | undefined;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        let ev: any;
+        try {
+          ev = JSON.parse(data);
+        } catch (_) {
+          continue;
+        }
+        if (ev?.error) {
+          await reader.cancel().catch(() => null);
+          const code = Number(ev.error.code);
+          return fail(code >= 400 && code < 600 ? code : 502, JSON.stringify(ev), res.headers);
+        }
+        const used = Number(ev?.usage?.total_tokens);
+        if (Number.isFinite(used) && used > 0) tokens = used;
+        const piece = ev?.choices?.[0]?.delta?.content;
+        if (typeof piece === "string" && piece) {
+          text += piece;
+          if (firstMs === undefined) {
+            firstMs = Date.now() - started;
+            // the answer has started: it may take the rest of the time it was given
+            clearTimeout(timer);
+            timer = setTimeout(
+              () => (timedOut = true, ctl.abort()),
+              Math.max(1000, (opts.totalMs ?? opts.timeoutMs) - firstMs),
+            );
+          }
+          opts.onText?.(text);
+        }
+      }
     }
-    const content = data?.choices?.[0]?.message?.content;
-    const tokens = Number(data?.usage?.total_tokens);
     return {
       ok: true,
       status: res.status,
-      text: typeof content === "string" ? content : "",
+      text,
       body: "",
       headers: res.headers,
-      ...(Number.isFinite(tokens) && tokens > 0 ? { tokens } : {}),
+      ...(tokens > 0 ? { tokens } : {}),
+      ...(firstMs !== undefined ? { firstMs } : {}),
     };
   } catch (e) {
+    if (opts.signal?.aborted && !timedOut) return { ...fail(0, "aborted"), aborted: true };
     const name = (e as Error)?.name || "";
-    return {
-      ok: false,
-      status: 0,
-      text: "",
-      body: /Timeout|Abort/i.test(name) ? "timeout" : "network error",
-      headers: new Headers(),
-    };
+    return fail(0, timedOut || /Timeout|Abort/i.test(name) ? "timeout" : "network error");
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", stop);
   }
+}
+
+/** A whole (non-stream) completion body. */
+function parseWhole(body: string, headers: Headers): CallResult {
+  let data: any;
+  try {
+    data = JSON.parse(body);
+  } catch (_) {
+    return { ok: false, status: 502, text: "", body: "invalid json", headers };
+  }
+  // OpenRouter may answer 200 with an error object.
+  if (data?.error) {
+    const code = Number(data.error.code);
+    return { ok: false, status: code >= 400 && code < 600 ? code : 502, text: "", body: JSON.stringify(data), headers };
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  const tokens = Number(data?.usage?.total_tokens);
+  return {
+    ok: true,
+    status: 200,
+    text: typeof content === "string" ? content : "",
+    body: "",
+    headers,
+    ...(Number.isFinite(tokens) && tokens > 0 ? { tokens } : {}),
+  };
 }
 
 export type ListResult =

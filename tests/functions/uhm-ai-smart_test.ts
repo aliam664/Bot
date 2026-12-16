@@ -76,7 +76,9 @@ Deno.test("smart: the prompt holds the features, the member's profile and a Fing
     },
   });
   const system = calls[0].messages[0].content;
-  assert(system.includes("/photos") && system.includes("+۱۰ / +۶ / +۳"), "photo contest in the self-knowledge");
+  // an ordinary turn: the short self-knowledge (selfBrief) — the features in one line
+  assert(system.includes("/photos") && !system.includes("+۱۰ / +۶ / +۳"), "the brief self-knowledge");
+  assert(!system.includes("کد ۴ رقمی: ") || system.length < 15_000, "a compact prompt");
   assert(system.includes("روزی ۳ عکس"), "the live daily limit");
   assert(system.includes("یادم بنداز") && system.includes("فراموشم کن"), "reminders + memory");
   assert(system.includes("UHM") && system.includes("حدس نزن"), "never invent the meaning of UHM");
@@ -85,6 +87,17 @@ Deno.test("smart: the prompt holds the features, the member's profile and a Fing
   assertEquals(groupSends(t)[0].text, "salam kapitan! toop 😎");
   const turn = rpcBodies(t, "memory_turn")[0];
   assertEquals([turn.p_chat, turn.p_user, turn.p_latin], [GROUP, 501, true]);
+});
+
+Deno.test("smart: a question about the bot's features gets the full self-knowledge", async () => {
+  const calls: any[] = [];
+  await run({
+    request: { headers: hook, body: tag("چه کارایی بلدی؟") },
+    db: chatDb(["چه کارایی بلدی؟"]),
+    http: { "generativelanguage.googleapis.com": (body: any) => (calls.push(body), out({ reply: "کلی کار!" })) },
+  });
+  const system = calls[0].messages[0].content;
+  assert(system.includes("/photos") && system.includes("+۱۰ / +۶ / +۳"), "photo contest in the self-knowledge");
 });
 
 Deno.test("smart: memory off → no profile in the prompt", async () => {

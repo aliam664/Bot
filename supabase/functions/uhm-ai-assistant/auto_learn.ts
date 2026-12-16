@@ -177,6 +177,7 @@ export async function writeCard(it: LearnItem, d: Extract<Draft, { ok: true }>, 
     raw: true,
     temperature: 0.1,
     prefer: "groq",
+    tier: "bg",
   });
   if (!r.ok) return { ok: false, reason: "busy", busy: true, calls: 0, tokens: 0 };
   let calls = 1, tokens = r.tokens;
