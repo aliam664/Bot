@@ -95,6 +95,7 @@ export function panelView(v: any) {
 سقف: هر نفر ${faNum(s.user_daily)} سوال در روز (فاصله ${faNum(s.min_gap_seconds)} ثانیه) · هر گروه ${
     faNum(s.group_daily)
   }
+${reserveLine(s)}${speedLine(v.latency)}
 
 کاربرها با ریپلای روی پیام ربات (یا تگ @UHM009_BOT) سوال می‌پرسن. وقتی ظرفیت همه‌ی کلیدها پر بشه، اسمشون تو صف می‌ره و با برگشتن ظرفیت تو گروه تگ می‌شن.`;
   return {
@@ -103,12 +104,82 @@ export function panelView(v: any) {
     reply_markup: kb([
       [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
       [b("📖 راهنمای گرفتن کلید", "ai:help"), b("⚙️ سقف‌ها", "ai:set")],
+      [b("📊 مصرف امروز و ذخیره‌ی گپ", "ai:u")],
       [b("📚 دانشنامه‌ی گروه", "ai:kb"), b("🙋 جواب خودکار", "ai:au")],
       [b("💬 گپ، رفتار و عکس", "ai:ch"), b("🎭 استیکرها", "ai:st")],
       [b(s.enabled ? "⏸ خاموش کردن" : "▶️ روشن کردن", "ai:tog"), b("🔄 بروزرسانی", "ai:p")],
     ]),
   };
 }
+
+/** The chat reserve in one line (the panel). */
+function reserveLine(s: any): string {
+  const r = Number(s.ai_reserve ?? 40);
+  return `ذخیره‌ی گپ: ${faNum(r)}٪ از هر سقف (کارهای پس‌زمینه تا ${faNum(100 - r)}٪)`;
+}
+
+const secs = (ms: unknown) => faNum((Math.round(Number(ms) / 100) / 10).toFixed(1).replace(".", "٫"));
+
+/** The chat speed of the last 24 hours in one line (empty without data). */
+function speedLine(l: any): string {
+  if (!l || !Number(l.n)) return "";
+  return `\nسرعت گپ (۲۴ ساعت، ${faNum(l.n)} جواب): اولین کلمه ${secs(l.first)} ث · کل جواب ${
+    secs(l.total)
+  } ث · ۹۰٪ زیر ${secs(l.p90)} ث`;
+}
+
+const compact = (n: number) =>
+  n >= 1_000_000
+    ? `${faNum(Math.round(n / 100_000) / 10)}M`
+    : n >= 10_000
+    ? `${faNum(Math.round(n / 1000))}K`
+    : faNum(n);
+
+/** Usage of today against the limits, the chat reserve (➖ / ➕) and the chat speed. */
+export function usageView(v: any) {
+  const s = v.settings || {};
+  const r = Number(s.ai_reserve ?? 40);
+  const rows: any[] = Array.isArray(v.usage) ? v.usage : [];
+  const pct = (used: number, cap: number) => (cap > 0 ? Math.min(999, Math.round((used / cap) * 100)) : 0);
+  const dot = (p: number) => (p >= 100 - r ? "🔴" : p >= 100 - r - 20 ? "🟡" : "🟢");
+  const lines = rows.map((u) => {
+    const req = Number(u.req) || 0, tok = Number(u.tok) || 0;
+    const capR = Number(u.cap_req) || 0, capT = Number(u.cap_tok) || 0;
+    const p = Math.max(pct(req, capR), pct(tok, capT));
+    const name = u.model === "*" ? `${PROVIDERS[u.provider as ProviderId]?.title || u.provider} (همه‌ی مدل‌ها)` : u.model;
+    const parts = [
+      capR ? `${faNum(req)}/${faNum(capR)} درخواست` : "",
+      capT ? `${compact(tok)}/${compact(capT)} توکن` : "",
+    ].filter(Boolean).join(" · ");
+    return `${dot(p)} <code>${esc(String(name))}</code>${Number(u.keys) > 1 ? ` ×${faNum(u.keys)}` : ""} — ${
+      parts || "—"
+    } (${faNum(p)}٪)${u.learned ? " 📏" : ""}`;
+  });
+  const left = Number(v.sticker_left);
+  const today = v.today || {};
+  const text = `📊 <b>مصرف امروز و ذخیره‌ی گپ</b>\n━━━━━━━━━━━━━━\n` +
+    `${lines.join("\n") || "هنوز مصرفی ثبت نشده."}\n\n` +
+    `🛡 <b>ذخیره‌ی گپ: ${faNum(r)}٪</b>\n` +
+    `• گپ و رفتار: تا ۱۰۰٪ هر سقف\n• نمره‌ی عکس و جواب خودکار: تا ${faNum(100 - r / 2)}٪\n` +
+    `• بررسی استیکر، یادگیری دانشنامه و بازبینی‌ها: تا ${faNum(100 - r)}٪\n` +
+    `• بررسی استیکر: حداکثر ${faNum(s.sticker_daily ?? 60)} در روز (امروز ${faNum(today.sticker_tried || 0)}${
+      Number.isFinite(left) ? `، ${faNum(left)} مونده` : ""
+    })` +
+    speedLine(v.latency) +
+    `\n\n🟢 کم · 🟡 نزدیک سهم پس‌زمینه · 🔴 فقط گپ · 📏 سقف از خطاهای واقعی یاد گرفته شده.\n` +
+    `روز سرویس‌ها: Gemini نیمه‌شب آمریکا (حدود ۱۰:۳۰ تهران)، بقیه نیمه‌شب UTC.`;
+  return {
+    text,
+    ...HTML,
+    reply_markup: kb([
+      [b("➖", "ai:r:-"), b(`ذخیره‌ی گپ: ${faNum(r)}٪`, "ai:noop"), b("➕", "ai:r:+")],
+      [b("🔄 بروزرسانی", "ai:u"), b("« پنل", "ai:p")],
+    ]),
+  };
+}
+
+/** One ➖ / ➕ step of the chat reserve. */
+export const RESERVE_STEP = 10;
 
 export function keysView(v: any) {
   const now = Date.parse(v.now) || Date.now();
@@ -479,6 +550,16 @@ export async function handleCallback(q: any) {
     case "set":
       await answerCallback(q);
       return edit(settingsView(await view()));
+    case "u":
+      await answerCallback(q);
+      return edit(usageView(await view()));
+    case "r": {
+      const cur = Number((await view()).settings?.ai_reserve ?? 40);
+      const next = await rpc("reserve_set", { p_value: arg === "-" ? cur - RESERVE_STEP : cur + RESERVE_STEP })
+        .catch(() => null);
+      await answerCallback(q, next === null ? "ذخیره نشد؛ دوباره امتحان کن." : `ذخیره‌ی گپ: ${faNum(next)}٪`);
+      return edit(usageView(await view()));
+    }
     case "su":
     case "sg":
     case "sf": {

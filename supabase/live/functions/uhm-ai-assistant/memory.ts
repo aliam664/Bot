@@ -244,6 +244,7 @@ const MEMORY_AI: CompleteOptions = {
   temperature: 0.2,
   // background work spares the members' fast Gemini slots
   prefer: ["groq", "cloudflare", "openrouter", "gemini"],
+  tier: "mid",
 };
 
 /** Rewrites the member's profile from the recent turns (after a chat reply, in the background). */

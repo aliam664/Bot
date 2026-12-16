@@ -216,6 +216,7 @@ export async function runTrial(o: { hours?: number; ai?: number; notify?: boolea
         callTimeoutMs: 10_000,
         attempts: 2,
         temperature: 0.2,
+        tier: "bg",
       });
       if (res.ok) {
         const t = isNoAnswer(res.text) ? null : takeRefs(res.text, p.cards.length);

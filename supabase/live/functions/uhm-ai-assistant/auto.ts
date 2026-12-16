@@ -222,6 +222,7 @@ const AUTO_AI: CompleteOptions = {
   callTimeoutMs: CALL_TIMEOUT_MS,
   attempts: 3,
   temperature: 0.2,
+  tier: "mid",
 };
 
 /** The prompt of an automatic answer: stricter than a question asked to the bot. */
