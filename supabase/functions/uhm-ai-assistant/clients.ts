@@ -4,6 +4,7 @@ import { ADMIN_IDS } from "../_shared/env.ts";
 import { createRest } from "../_shared/supabase.ts";
 import { isAlreadyDeleted, isNotModified } from "../_shared/telegram.ts";
 import { callTelegram } from "../_shared/telegram.ts";
+import { wellFormed } from "./text.ts";
 
 export const db = createRest({
   prefer: null,
@@ -21,7 +22,7 @@ const cleanup = createCleanupQueue(db);
 
 /** Bot API call; "not modified" edits and already deleted messages resolve to null. */
 export async function tg(method: string, body: Record<string, any>): Promise<any> {
-  const { res, data } = await callTelegram(method, body);
+  const { res, data } = await callTelegram(method, safeText(body));
   if (!res.ok || !data.ok) {
     if (method === "editMessageText" && isNotModified(data)) return null;
     if (method === "deleteMessage" && isAlreadyDeleted(res.status, data?.description)) return null;
@@ -29,6 +30,22 @@ export async function tg(method: string, body: Record<string, any>): Promise<any
     throw Error(`telegram ${res.status}`);
   }
   return data.result;
+}
+
+/**
+ * Safety net for every send/edit: a half character anywhere (a name cut in the middle of
+ * an emoji or a fancy letter) makes Telegram reject the whole message, so lone surrogates
+ * in `text` / `caption` are replaced before sending.
+ */
+function safeText(body: Record<string, any>): Record<string, any> {
+  let out = body;
+  for (const k of ["text", "caption"]) {
+    const v = body?.[k];
+    if (typeof v !== "string") continue;
+    const fixed = wellFormed(v);
+    if (fixed !== v) out = { ...out, [k]: fixed };
+  }
+  return out;
 }
 
 /** Same as tg() but never throws (best effort side calls). */

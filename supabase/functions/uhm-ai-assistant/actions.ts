@@ -19,7 +19,7 @@ import { forwardUpdate } from "../_shared/http.ts";
 import { playerName } from "../_shared/text.ts";
 import { rpc } from "./clients.ts";
 import { safeNick } from "./memory.ts";
-import { esc, faNum } from "./text.ts";
+import { clip, esc, faNum } from "./text.ts";
 
 /** The front webhook of the bot (Telegram calls it first). */
 export const FRONT = "uhm-wordle";
@@ -280,6 +280,6 @@ export async function runPost(m: any, a: Act, asMessage: number): Promise<boolea
 
 // ─── the cron tick: due reminders ────────────────────────────────────────────────────
 export function reminderText(r: any): string {
-  const name = esc(String(r.name || "رفیق").slice(0, 40));
+  const name = esc(clip(r.name || "رفیق", 40));
   return `⏰ <a href="tg://user?id=${Number(r.user_id)}">${name}</a> یادت باشه:\n<b>${esc(clean(r.body, 300))}</b>`;
 }

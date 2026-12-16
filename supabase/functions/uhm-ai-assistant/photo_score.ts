@@ -35,6 +35,7 @@ import {
   rpc,
   sendAssistant,
   sendGroup,
+  tg,
   tgQuiet,
 } from "./clients.ts";
 import { BOT_ID, isAdminUser } from "./config.ts";
@@ -46,7 +47,7 @@ import { punish } from "./moderation.ts";
 import { complete, type CompleteOptions, type Tier } from "./pool.ts";
 import type { RichMessage } from "./providers.ts";
 import { messageLink } from "./auto_signal.ts";
-import { esc, faNum } from "./text.ts";
+import { clip, esc, faNum } from "./text.ts";
 import { MAX_IMAGE_BYTES, mimeOf, toBase64 } from "./vision.ts";
 
 const MENTION = new RegExp(`@${BOT_USERNAME}(?!\\w)`, "gi");
@@ -270,7 +271,9 @@ export const toTenths = (x: unknown) => {
 };
 
 const shortList = (v: unknown) =>
-  (Array.isArray(v) ? v : []).map((s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 90)).filter(Boolean)
+  (Array.isArray(v) ? v : []).map((s) => String(s ?? "").replace(/\s+/g, " ").trim()).map((s) => clip(s, 90)).filter(
+    Boolean,
+  )
     .slice(0, 2);
 
 /** One judge's JSON; null when it is unreadable or a showcase misses a criterion. */
@@ -295,7 +298,7 @@ export function parseJudge(raw: string, model = ""): Judge | null {
     if (Number.isNaN(n)) return null;
     scores[k] = n;
     const why = Array.isArray(x) ? x[1] : x && typeof x === "object" ? x.why ?? x.reason : "";
-    reasons[k] = String(why ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    reasons[k] = clip(String(why ?? "").replace(/\s+/g, " ").trim(), 80);
   }
   const tier = Math.round(Number(v.tier));
   const known = tier >= 1 && tier <= 5;
@@ -809,7 +812,7 @@ const entryLink = (chat: number, x: any) => linkTo(chat, x?.card_id || x?.messag
 export function boardText(chat: number, v: any): string {
   const row = (x: any) => {
     const link = entryLink(chat, x);
-    const name = esc(String(x.name || "بازیکن").slice(0, 30));
+    const name = esc(clip(x.name || "بازیکن", 30));
     return `${rankMark(Number(x.rank))} ${link ? `<a href="${link}">${name}</a>` : name} — <b>${
       fmtPoints(x.total)
     }</b>`;
@@ -883,7 +886,7 @@ export function pageText(chat: number, v: any): string {
   const rows: any[] = v?.rows || [];
   const lines = rows.map((x) => {
     const link = entryLink(chat, x);
-    const name = esc(String(x.name || "بازیکن").slice(0, 30));
+    const name = esc(clip(x.name || "بازیکن", 30));
     return `${rankMark(Number(x.rank))} ${link ? `<a href="${link}">${name}</a>` : name} — <b>${
       fmtPoints(x.total)
     }</b>`;
@@ -935,15 +938,16 @@ export async function photoPageCallback(q: any) {
     text = pageText(chat, v);
     markup = pageMarkup(v);
   }
-  await tgQuiet("editMessageText", {
+  // tg() logs Telegram's reason; the member gets a note instead of a silent button
+  const ok = await tg("editMessageText", {
     chat_id: chat,
     message_id: message,
     text,
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
     reply_markup: markup,
-  });
-  await answerCallback(q);
+  }).then(() => true, () => false);
+  await answerCallback(q, ok ? "" : "این صفحه الان باز نشد؛ دوباره امتحان کن یا /photos رو دوباره بزن.");
 }
 
 // ─── the one-time re-score (cron, while the group is quiet) ──────────────────────────
@@ -1060,7 +1064,7 @@ export function rescoreReport(r: any): string[] {
     `\n<b>قبل ← بعد</b> (به ترتیب نمره‌ی جدید):`;
   const lines = members.map((x, i) => {
     const link = entryLink(Number(x.chat_id), x);
-    const name = esc(String(x.name || "بازیکن").slice(0, 24));
+    const name = esc(clip(x.name || "بازیکن", 24));
     const d = Number(x.total) - Number(x.prev);
     const mark = x.state !== "done" ? " (بدون تغییر)" : d > 0.05 ? " 🔺" : d < -0.05 ? " 🔻" : " ▫️";
     return `${faNum(i + 1)}. ${link ? `<a href="${link}">${name}</a>` : name}: ${fmtPoints(x.prev ?? x.total)} ← <b>${
@@ -1113,7 +1117,7 @@ export function weekText(chat: number, w: any): string {
   const top: any[] = w?.top || [];
   const lines = top.map((x) => {
     const link = entryLink(chat, x);
-    const name = esc(String(x.name || "بازیکن").slice(0, 30));
+    const name = esc(clip(x.name || "بازیکن", 30));
     return `${rankMark(Number(x.rank))} ${link ? `<a href="${link}">${name}</a>` : name} — ${fmtPoints(x.total)} · ` +
       `<b>+${faNum(x.points)}</b> امتیاز لیگ`;
   });
