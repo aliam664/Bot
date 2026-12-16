@@ -295,3 +295,54 @@ Deno.test("re-score: a long report is split into Telegram-sized messages", () =>
   for (const p of parts) assert(p.length <= 3900, String(p.length));
   assertEquals(parts.join("\n").split("\n").filter((l) => /^\S+\. <a/.test(l)).length, 80);
 });
+
+// The real names of page 4 (fancy fonts / emoji are two UTF-16 units each): cutting one in
+// half made Telegram reject the whole page, so the button silently did nothing.
+const FANCY = JSON.parse(
+  '["Edward Newgate","\\u26a1\\ufe0f\\ud835\\udc7a\\ud835\\udc90\\ud835\\udc96\\ud835\\udc93\\ud835\\udc86\\ud835\\udc8f\\u26a1\\ufe0f \\ud835\\udc75\\ud835\\udc74 \\ud835\\udc7b\\ud835\\udc86\\ud835\\udc82\\ud835\\udc8e \\ud83c\\udfab","\\ud83d\\udca4","\\ud835\\udcdc\\ud835\\udcd6.\\ud835\\udcd2\\ud835\\udce1\\ud835\\udcd0\\ud835\\udcd5\\ud835\\udce3","\\ud80c\\udda9\\u2661\\ud80c\\uddaa \\ud835\\udc6b\\ud835\\udc82\\ud835\\udc93\\ud835\\udc8c.\\ud835\\udc6a\\ud835\\udc8d\\ud835\\udc90\\ud835\\udc98\\ud835\\udc8f \\ud80c\\udda9\\u2661\\ud80c\\uddaa \\ud835\\udfed\\ud835\\udff3:\\ud835\\udfee\\ud835\\udff5"]',
+) as string[];
+const wellFormedText = (s: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+
+Deno.test("photos: fancy-font names are never cut in half — the pages and the summary stay valid", () => {
+  const rows = FANCY.map((name, i) => ({ rank: 31 + i, name, total: 58 - i, card_id: 900 + i }));
+  const page = photos.pageText(GROUP, { scope: "all", page: 4, pages: 4, total: 35, people: 9, rows });
+  assert(wellFormedText(page), "page 4 has half a character");
+  assert(page.includes("𓆩♡𓆪 𝑫𝒂𝒓𝒌.𝑪𝒍𝒐𝒘𝒏"), "the long name is cut on whole characters");
+  const board = photos.boardText(GROUP, { week: rows, all: rows, limit: 3 });
+  assert(wellFormedText(board), "the summary has half a character");
+});
+
+Deno.test("photos: clip() cuts on whole characters; tg() repairs any half character before sending", async () => {
+  const { clip } = await import("../../supabase/functions/uhm-ai-assistant/text.ts");
+  for (const name of FANCY) {
+    for (let n = 1; n <= name.length; n++) {
+      const c = clip(name, n);
+      assert(c.length <= n && wellFormedText(c) && name.startsWith(c), `${n}: ${c}`);
+    }
+  }
+  assertEquals(clip("سلام", 30), "سلام");
+  assertEquals(clip("👍🏽👍🏽", 5), "👍🏽", "an emoji and its skin tone stay together");
+  const rows = [{ rank: 31, name: FANCY[4], total: 51.1, card_id: 901 }];
+  const t = await run({
+    request: { headers: hook, body: callback("ai:ph:a:4", { from: user(777) }) },
+    db: { "rpc:uhm_ai_photo_page": { scope: "all", page: 4, pages: 4, total: 31, people: 9, rows } },
+  });
+  const e = tgCalls(t, "editMessageText")[0];
+  assert(e && wellFormedText(e.text), "the page is sent and valid");
+});
+
+Deno.test("photos: when Telegram refuses a page the member gets a note, not a dead button", async () => {
+  const t = await run({
+    request: { headers: hook, body: callback("ai:ph:a:2", { from: user(777) }) },
+    db: { "rpc:uhm_ai_photo_page": { scope: "all", page: 2, pages: 4, total: 37, people: 9, rows: [] } },
+    tg: {
+      editMessageText: {
+        __status: 400,
+        __body: { ok: false, description: "Bad Request: text must be encoded in UTF-8" },
+      },
+    },
+  });
+  const a = tgCalls(t, "answerCallbackQuery");
+  assertEquals(a.length, 1);
+  assert(String(a[0].text).includes("دوباره امتحان کن"), a[0].text);
+});

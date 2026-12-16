@@ -3,6 +3,27 @@ import { enDigits, faNum } from "../_shared/text.ts";
 
 export { faNum };
 
+/**
+ * At most `max` characters of `s`, never cut inside a character: fancy-font names
+ * (𝑫𝒂𝒓𝒌…), emoji and flags are two UTF-16 units each, and half of one makes Telegram
+ * reject the whole message. Cuts on whole graphemes (emoji + modifiers stay together).
+ */
+export function clip(s: unknown, max: number): string {
+  const str = wellFormed(String(s ?? ""));
+  if (str.length <= max) return str;
+  let out = "";
+  for (const { segment } of graphemes.segment(str)) {
+    if (out.length + segment.length > max) break;
+    out += segment;
+  }
+  return out;
+}
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** Lone surrogates (half characters) → U+FFFD, so Telegram never rejects the text. */
+export const wellFormed = (s: string): string =>
+  s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+
 /** HTML escape for Telegram parse_mode HTML. */
 export const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
