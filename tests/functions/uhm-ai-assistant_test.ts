@@ -24,6 +24,9 @@ const run = (s: Omit<Scenario, "name">) => runScenario(handler, "uhm-ai-assistan
 const fetches = (t: TraceEntry[]) => t.filter((e) => e.kind === "fetch") as any[];
 const tgCalls = (t: TraceEntry[], method: string) =>
   fetches(t).filter((e) => e.url.includes("api.telegram.org") && e.url.endsWith(`/${method}`)).map((e) => e.body);
+const LOOKING = "📸 دارم نگاه می‌کنم…";
+/** The messages sent, without the «looking at the photo» status (it is deleted when the answer comes). */
+const said = (t: TraceEntry[]) => tgCalls(t, "sendMessage").filter((b) => b.text !== LOOKING);
 const rpcBodies = (t: TraceEntry[], name: string) =>
   fetches(t).filter((e) => e.url.endsWith(`/rest/v1/rpc/uhm_ai_${name}`)).map((e) => e.body);
 const response = (t: TraceEntry[]) => t.find((e) => e.kind === "response") as any;
@@ -223,7 +226,12 @@ Deno.test("photo question: a vision slot describes it, then the usual flow answe
   // 2. the answer: caption + description go through the normal knowledge flow
   assertEquals(candidateCalls[1].p_models, undefined);
   assert(providerCalls[1].messages[1].content.includes("(عکس: صفحه‌ی بازی وردل ربات"));
-  assertEquals(tgCalls(t, "sendMessage")[0].text, "خونه‌ی سبز یعنی حرف و جاش درسته، زرد یعنی حرف هست ولی جاش فرق داره.");
+  assertEquals(said(t)[0].text, "خونه‌ی سبز یعنی حرف و جاش درسته، زرد یعنی حرف هست ولی جاش فرق داره.");
+  // at once «📸 دارم نگاه می‌کنم…» as a reply to the photo; deleted when the answer comes
+  const status = tgCalls(t, "sendMessage")[0];
+  assertEquals(status.text, LOOKING);
+  assert(Number(status.reply_parameters?.message_id) > 0);
+  assertEquals(tgCalls(t, "deleteMessage").length, 1);
   assertEquals(rpcBodies(t, "quota_take").length, 1);
   assertEquals(rpcBodies(t, "quota_refund").length, 0);
   assertEquals(rpcBodies(t, "cache_put").length, 2); // the question's and the photo's key
@@ -236,7 +244,7 @@ Deno.test("photo question: cache hit by photo + caption skips the limits and the
     request: { headers: hook, body: photoMsg("@UHM009_BOT") },
     db: { "rpc:uhm_ai_cache_get": "این عکس وردله." },
   });
-  assertEquals(tgCalls(t, "sendMessage")[0].text, "این عکس وردله.");
+  assertEquals(said(t)[0].text, "این عکس وردله.");
   assertEquals(rpcBodies(t, "quota_take").length, 0);
   assertEquals(tgCalls(t, "getFile").length, 0);
 });
@@ -252,7 +260,7 @@ Deno.test("photo question: no vision slot → the caption is answered as text; n
     },
     http: { "api.groq.com": answer("برد ۶ و مساوی ۲ امتیاز داره.") },
   });
-  assertEquals(tgCalls(t, "sendMessage")[0].text, "برد ۶ و مساوی ۲ امتیاز داره.");
+  assertEquals(said(t)[0].text, "برد ۶ و مساوی ۲ امتیاز داره.");
   assertEquals(rpcBodies(t, "quota_take").length, 2);
   assertEquals(rpcBodies(t, "quota_refund").length, 1); // the photo attempt was given back
 
@@ -261,7 +269,7 @@ Deno.test("photo question: no vision slot → the caption is answered as text; n
     tg: photoFile,
     db: { "rpc:uhm_ai_quota_take": { ok: true }, "rpc:uhm_ai_candidates": [], "rpc:uhm_ai_capacity": { available: 0 } },
   });
-  assert(tgCalls(bare, "sendMessage")[0].text.includes("نمی‌تونم عکس رو بررسی کنم"));
+  assert(said(bare)[0].text.includes("نمی‌تونم عکس رو بررسی کنم"));
   assertEquals(rpcBodies(bare, "quota_refund").length, 1);
 
   const lost = await run({
@@ -269,7 +277,7 @@ Deno.test("photo question: no vision slot → the caption is answered as text; n
     tg: { getFile: { file_id: "BIG", file_path: "photos/file_9.jpg", file_size: 50 * 1024 * 1024 } },
     db: { "rpc:uhm_ai_quota_take": { ok: true } },
   });
-  assert(tgCalls(lost, "sendMessage")[0].text.includes("نتونستم عکس رو باز کنم"));
+  assert(said(lost)[0].text.includes("نتونستم عکس رو باز کنم"));
 });
 
 Deno.test("photo question: an unrelated picture is not answered and costs nothing", async () => {
@@ -279,7 +287,7 @@ Deno.test("photo question: an unrelated picture is not answered and costs nothin
     db: { "rpc:uhm_ai_quota_take": { ok: true }, "rpc:uhm_ai_candidates": [geminiSees] },
     http: { "generativelanguage.googleapis.com": answer("UNRELATED") },
   });
-  assert(tgCalls(t, "sendMessage")[0].text.includes("چیزی مربوط به بازی یا ربات ندیدم"));
+  assert(said(t)[0].text.includes("چیزی مربوط به بازی یا ربات ندیدم"));
   assertEquals(rpcBodies(t, "quota_refund").length, 1);
   // photos that are not for the bot are not claimed
   for (const body of [photoMsg(undefined, replyTo(bot)), photoMsg("خخخ", replyTo(bot)), photoMsg("سلام")]) {
@@ -334,7 +342,7 @@ Deno.test("admin pastes a key: deleted at once, validated, classified, stored �
   assertEquals(add.p_secret, FAKE.gemini);
   assertEquals(add.p_hint, FAKE.gemini.slice(-4));
   assert(/^[0-9a-f]{64}$/.test(add.p_hash));
-  assertEquals(add.p_models, [{ model: "gemini-2.5-flash-lite", rank: 10 }, { model: "gemma-4-31b-it", rank: 20 }]);
+  assertEquals(add.p_models, [{ model: "gemini-2.5-flash-lite", rank: 10 }, { model: "gemma-4-31b-it", rank: 22 }]);
   assertEquals(add.p_added_by, ADMIN);
   const final = tgCalls(t, "editMessageText").pop();
   assert(final.text.includes("✅") && final.text.includes("gemma-4-31b-it"), final.text);

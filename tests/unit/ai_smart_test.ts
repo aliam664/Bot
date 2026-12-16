@@ -160,8 +160,9 @@ Deno.test("guards: repeats count only answered same messages; the score ask is r
   assert(chat.sameText("سلااااام!", "سلاام"));
   assert(chat.SCORE_ASK.test("یه نمره بده") && chat.SCORE_ASK.test("امتیاز عکسم چنده"));
   assert(!chat.SCORE_ASK.test("امتیاز لیگم چنده"));
-  assert(chat.SLOW_FOR_CHAT.test("gemini-3.8-flash") && !chat.SLOW_FOR_CHAT.test("gemini-3.5-flash-lite"));
-  assert(!chat.SLOW_FOR_CHAT.test("gemini-2.5-flash-lite"));
+  // only the models that can never answer a chat turn in time (measured 2026-12-15)
+  assert(chat.SLOW_FOR_CHAT.test("gemini-4-hydrogen") && chat.SLOW_FOR_CHAT.test("gemma-4-26b-a4b-it"));
+  assert(!chat.SLOW_FOR_CHAT.test("gemini-3.5-flash-lite") && !chat.SLOW_FOR_CHAT.test("gemini-3.6-flash"));
 });
 
 Deno.test("persona: the model's act is parsed with the reply", () => {

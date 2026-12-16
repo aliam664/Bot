@@ -425,6 +425,7 @@ export async function runKnowledge(force = false): Promise<RunResult> {
       raw: true,
       temperature: 0.1,
       prefer: "groq",
+      tier: "bg",
     });
     if (!r.ok) break; // no free slot right now: the rest waits for the next run
     res.calls!++;

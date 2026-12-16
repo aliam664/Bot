@@ -27,7 +27,11 @@ const rpcBodies = (t: TraceEntry[], name: string) =>
   fetches(t).filter((e) => e.url.endsWith(`/rest/v1/rpc/uhm_ai_${name}`)).map((e) => e.body);
 const response = (t: TraceEntry[]) => t.find((e) => e.kind === "response") as any;
 const handled = (t: TraceEntry[]) => JSON.parse(response(t).text).handled;
-const groupSends = (t: TraceEntry[]) => tgCalls(t, "sendMessage").filter((b) => b.chat_id === GROUP);
+const LOOKING = "📸 دارم نگاه می‌کنم…";
+/** The messages sent to the group, without the «looking at the photo» status (deleted at the end). */
+const groupSends = (t: TraceEntry[]) =>
+  tgCalls(t, "sendMessage").filter((b) => b.chat_id === GROUP && b.text !== LOOKING);
+const statusOf = (t: TraceEntry[]) => tgCalls(t, "sendMessage").find((b) => b.text === LOOKING);
 const adminSends = (t: TraceEntry[]) => tgCalls(t, "sendMessage").filter((b) => b.chat_id === 111 || b.chat_id === 222);
 
 const NOW = 1796464803; // 2026-12-05T10:00:03Z, the world's clock
@@ -104,6 +108,73 @@ Deno.test("chat: a tag is a chat turn — typing, debounce claim, Gemini first, 
   });
   const keep = fetches(t).filter((e) => e.url.endsWith("/uhm_cleanup_extend"))[0].body.p_minutes;
   assertEquals(keep, 15);
+});
+
+/** A streamed (SSE) answer, the JSON in the order the persona asks for: the label first, the reply last. */
+const streamOut = (v: Record<string, unknown>, cut = 6) => {
+  const raw = JSON.stringify({ mod: "none", why: "", route: "chat", cards: [], act: null, ...v });
+  const pieces: string[] = [];
+  for (let i = 0; i < raw.length; i += cut) pieces.push(raw.slice(i, i + cut));
+  return {
+    __status: 200,
+    __headers: { "content-type": "text/event-stream" },
+    __text: pieces.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`).join("") +
+      "data: [DONE]\n\n",
+  };
+};
+const gemini36 = { key_id: 1, provider: "gemini", model: "gemini-3.6-flash", secret: FAKE.gemini };
+
+Deno.test("chat: the reply streams — first words as a reply, the same message edited to the final text", async () => {
+  const calls: any[] = [];
+  const t = await run({
+    request: { headers: hook, body: tag("یه جوک بگو") },
+    db: chatDb(["یه جوک بگو"], {}, { "rpc:uhm_ai_candidates": [gemini36, groq] }),
+    http: {
+      "generativelanguage.googleapis.com": (body: any) => (
+        calls.push(body),
+          streamOut({ reply: "یه بار یه راننده رفت تو پیت‌استاپ، گفتن لاستیک عوض کنیم؟ گفت نه، دنده رو عوض کنید! 😄" })
+      ),
+    },
+  });
+  // a chat call: streamed, thinking minimal, a capped answer
+  assertEquals([calls[0].stream, calls[0].reasoning_effort], [true, "minimal"]);
+  assert(calls[0].max_tokens <= 500);
+  const first = groupSends(t)[0];
+  assert(first.text.endsWith(" ▍"), first.text);
+  assertEquals(first.reply_parameters.message_id, 777);
+  assertEquals(groupSends(t).length, 1, "one message, edited");
+  const edits = tgCalls(t, "editMessageText");
+  const last = edits[edits.length - 1];
+  assertEquals(last.text, "یه بار یه راننده رفت تو پیت‌استاپ، گفتن لاستیک عوض کنیم؟ گفت نه، دنده رو عوض کنید! 😄");
+  const reply = rpcBodies(t, "chat_reply")[0];
+  assertEquals([reply.p_message, reply.p_text], [last.message_id, last.text]);
+  // the speed is measured (first visible text / the whole answer)
+  const lat = rpcBodies(t, "latency_add")[0];
+  assertEquals([lat.p_kind, lat.p_provider, lat.p_model], ["chat", "gemini", "gemini-3.6-flash"]);
+  assert(lat.p_first <= lat.p_total);
+});
+
+Deno.test("chat: an offence aimed at the bot never shows a text (the label comes first)", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("خیلی خنگی") },
+    db: chatDb(["خیلی خنگی"], {}, {
+      "rpc:uhm_ai_candidates": [gemini36],
+      "rpc:uhm_ai_mod_mode": "on",
+      "rpc:uhm_ai_offense_prior": 0,
+    }),
+    tg: { getChatMember: member(NOW + 32) },
+    http: {
+      "generativelanguage.googleapis.com": streamOut({
+        mod: "medium",
+        cat: "insult",
+        why: "توهین به ربات",
+        reply: "این متن نباید هیچ‌وقت دیده بشه چون برچسب رفتار داره",
+      }),
+    },
+  });
+  assert(!tgCalls(t, "sendMessage").some((b) => String(b.text).includes("نباید هیچ‌وقت")));
+  assertEquals(tgCalls(t, "editMessageText").length, 0);
+  assertEquals(rpcBodies(t, "offense_add").length, 1);
 });
 
 Deno.test("chat: a reply to an assistant message counts even without a question", async () => {
@@ -396,7 +467,11 @@ const storage = (log: string[] = []) => (_body: unknown, url: URL) => {
     ? { __status: 200, __body: { signedURL: "/object/sign/uhm-ai-photos/x.jpg?token=t" } }
     : { __status: 200, __body: { Key: "uhm-ai-photos/x.jpg" } };
 };
-const cleanupCalls = (t: TraceEntry[]) => fetches(t).filter((e) => e.url.includes("/rpc/uhm_cleanup_")).length;
+/** Messages queued for deletion — not the «looking at the photo» status (deleted at once anyway). */
+const cleanupCalls = (t: TraceEntry[]) => {
+  const gone = new Set(tgCalls(t, "deleteMessage").map((b) => b.message_id));
+  return fetches(t).filter((e) => e.url.includes("/rpc/uhm_cleanup_") && !gone.has(e.body?.p_message)).length;
+};
 
 Deno.test("photo: tag + «نمره بده» → two judges averaged, the code sums, a kept card with the photo + analysis", async () => {
   const providers: string[] = [];
@@ -457,6 +532,11 @@ Deno.test("photo: tag + «نمره بده» → two judges averaged, the code su
   assertEquals(rpcBodies(t, "photo_media")[0], { p_id: 5, p_path: "1001234567890/5.jpg", p_card: 6100 });
   assertEquals(cleanupCalls(t), 0, "score messages are never deleted");
   assertEquals(rpcBodies(t, "bot_msg_add").map((b) => b.p_kind), ["photo", "photo"], "replies start a chat turn");
+  // at once «📸 دارم نگاه می‌کنم…» (the first message), deleted when the card is out
+  const status = statusOf(t);
+  assert(status && tgCalls(t, "sendMessage")[0] === status, "the status goes out first");
+  assertEquals(status.reply_parameters.message_id, update.message.message_id);
+  assert(tgCalls(t, "deleteMessage").length >= 1);
 });
 
 Deno.test("photo: Telegram refuses the file again → the card uses the stored copy; no storage → the text", async () => {
@@ -555,8 +635,9 @@ Deno.test("photo: three a day, duplicates keep the earlier score, not a showcase
   assert(groupSends(meme)[0].text.includes("عکس بازی نیست"));
   assertEquals(rpcBodies(meme, "photo_save").length, 0);
 
+  const adultMsg: any = photoMsg("@UHM009_BOT نمره بده");
   const adult = await run({
-    request: { headers: hook, body: photoMsg("@UHM009_BOT نمره بده") },
+    request: { headers: hook, body: adultMsg },
     db: {
       "rpc:uhm_ai_photo_take": { ok: true, id: 8 },
       "rpc:uhm_ai_candidates": [geminiSeesFlash, groqSees],
@@ -569,7 +650,9 @@ Deno.test("photo: three a day, duplicates keep the earlier score, not a showcase
       "api.groq.com": answer('{"kind":"adult"}'),
     },
   });
-  assertEquals(tgCalls(adult, "deleteMessage").length, 1);
+  // the photo goes (and so does the «looking at it» status)
+  assertEquals(tgCalls(adult, "deleteMessage").filter((b) => b.message_id === adultMsg.message.message_id).length, 1);
+  assertEquals(tgCalls(adult, "deleteMessage").length, 2);
   assertEquals(tgCalls(adult, "restrictChatMember").length, 1);
 });
 

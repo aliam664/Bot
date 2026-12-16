@@ -27,14 +27,23 @@
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
-import { answerCallback, KEEP_FOREVER, notifyAdmins, postAssistant, rpc, sendAssistant, tgQuiet } from "./clients.ts";
+import {
+  answerCallback,
+  KEEP_FOREVER,
+  notifyAdmins,
+  postAssistant,
+  rpc,
+  sendAssistant,
+  sendGroup,
+  tgQuiet,
+} from "./clients.ts";
 import { BOT_ID, isAdminUser } from "./config.ts";
 import { helpersOf } from "./auto.ts";
-import { answerPhoto } from "./group.ts";
+import { answerPhoto, LOOKING_TEXT } from "./group.ts";
 import { type Photo, photoOf } from "./kb.ts";
 import { downloadFile, downloadObject, imageType, PHOTO_BUCKET, signedUrl, uploadObject } from "./media.ts";
 import { punish } from "./moderation.ts";
-import { complete, type CompleteOptions } from "./pool.ts";
+import { complete, type CompleteOptions, type Tier } from "./pool.ts";
 import type { RichMessage } from "./providers.ts";
 import { messageLink } from "./auto_signal.ts";
 import { esc, faNum } from "./text.ts";
@@ -493,6 +502,33 @@ const OTHERS: Partial<CompleteOptions> = {
 /** The first judge's slots are Gemini's; the other judge never uses a Google model of the same keys. */
 const OTHER_SKIP = /^gemini|^gemma/;
 
+/**
+ * The second Gemini judge (critic's prompt, another key) starts when the other provider's
+ * judge has failed or has not answered within this long — no longer only after it gave up
+ * (that took up to 22 s, one judge after the other).
+ */
+export const SECOND_JUDGE_AFTER_MS = 5_000;
+
+export interface PanelOptions {
+  /** Runs before the slower steps (the typing action for a member). */
+  wait?: () => Promise<unknown>;
+  /** A member's photo: \`mid\` (80 % of the limits); the one-time re-score: \`bg\`. */
+  tier?: Tier;
+  /** The first judge has answered (the member's status message says so). */
+  progress?: (step: "first") => void;
+}
+
+/** The first of the judges that answers (null when none does). */
+function firstJudge(ps: Promise<Judge | null>[]): Promise<Judge | null> {
+  return new Promise((resolve) => {
+    let left = ps.length;
+    if (!left) return resolve(null);
+    for (const p of ps) {
+      p.then((j) => (j ? resolve(j) : --left === 0 && resolve(null)), () => --left === 0 && resolve(null));
+    }
+  });
+}
+
 export interface Panel {
   /** The first judge that answered (its kind decides: showcase / error / unrelated / nsfw). */
   first: Judge | null;
@@ -501,27 +537,64 @@ export interface Panel {
 }
 
 /**
- * The judges of one photo: a Gemini Flash and another provider's vision model at the same time;
- * when the other one does not answer, a second Gemini on ANOTHER key with the critic's prompt;
- * a third judge when any criterion differs by more than 1.5. `wait` runs before the slower steps
- * (the typing action for a member).
+ * The judges of one photo, all at the same time: a Gemini Flash and another provider's vision
+ * model; when the other one fails or is not done within SECOND_JUDGE_AFTER_MS, a second Gemini
+ * on ANOTHER key with the critic's prompt joins (the first of the two that answers counts, the
+ * other is stopped); a third judge when any criterion differs by more than 1.5.
  */
-export async function judgePanel(url: string, wait: () => Promise<unknown> = () => Promise.resolve()): Promise<Panel> {
-  const [a, other] = await Promise.all([
-    judge(url, { prefer: ["gemini"] }),
-    judge(url, { ...OTHERS, skip: OTHER_SKIP }),
+export async function judgePanel(url: string, o: PanelOptions = {}): Promise<Panel> {
+  const tier: Tier = o.tier || "mid";
+  const wait = o.wait || (() => Promise.resolve());
+  let firstKey: number | null = null;
+  const otherStop = new AbortController();
+  const criticStop = new AbortController();
+  const aP = judge(url, { prefer: ["gemini"], tier, onPick: (c) => (firstKey = c.key_id) }).then((j) => {
+    if (j) o.progress?.("first");
+    return j;
+  });
+  const otherP = judge(url, { ...OTHERS, skip: OTHER_SKIP, tier, signal: otherStop.signal });
+  let criticP: Promise<Judge | null> | null = null;
+  const startCritic = () =>
+    criticP ??= judge(url, {
+      prefer: ["gemini"],
+      tier,
+      avoidKeys: () => (firstKey ? [firstKey] : []),
+      temperature: 0.5,
+      signal: criticStop.signal,
+    }, true);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const early = await Promise.race([
+    otherP,
+    new Promise<"late">((r) => (timer = setTimeout(() => r("late"), SECOND_JUDGE_AFTER_MS))),
   ]);
-  let b = other;
-  if (!b && a?.kind === "showcase") {
+  clearTimeout(timer);
+  const other: Judge | null = early !== "late" ? early : null;
+  if (!other) {
     await wait();
-    b = await judge(url, { prefer: ["gemini"], avoidKeys: a.key_id ? [a.key_id] : [], temperature: 0.5 }, true);
+    startCritic();
   }
+  const a = await aP;
+  let b: Judge | null = other;
+  if (!b) {
+    if (a && a.kind !== "showcase") {
+      // no score needed (an error screenshot / not a game / nsfw): the others are stopped
+      otherStop.abort();
+      criticStop.abort();
+    } else {
+      await wait();
+      b = await firstJudge([early === "late" ? otherP : Promise.resolve(null), criticP!].filter(Boolean));
+    }
+  }
+  otherStop.abort();
+  criticStop.abort();
+  await Promise.allSettled([otherP, criticP]); // the stopped ones end at once (and are counted)
   const first = a ?? b;
   if (!first || first.kind !== "showcase") return { first, judges: [] };
   const judges = [a, b].filter((j): j is Judge => !!j && j.kind === "showcase");
   if (judges.length === 2 && needsThird(judges[0], judges[1])) {
     await wait();
     const c = await judge(url, {
+      tier,
       avoid: [judges[0].model, judges[1].model].filter(Boolean),
       avoidKeys: judges.map((j) => j.key_id).filter((k): k is number => !!k),
     });
@@ -545,6 +618,9 @@ const typing = (m: any) =>
     action: "typing",
     ...(m.is_topic_message && m.message_thread_id ? { message_thread_id: m.message_thread_id } : {}),
   });
+
+/** Edits the «📸 دارم نگاه می‌کنم…» message (group.ts LOOKING_TEXT) when the first judge has answered. */
+export const SECOND_LOOK_TEXT = "📸 داور اول نظرش رو داد؛ داور دوم داره نگاه می‌کنه…";
 
 export const UNRELATED_JOKE = "🙂 این که عکس بازی نیست! برای نمره یه عکس از اسِتو کورسا (یا یه بازی دیگه) بفرست 📸";
 
@@ -594,21 +670,47 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
     }
   }
   const id = Number(take.id);
-  const drop = () => rpc("photo_drop", { p_id: id }).catch(() => null);
+  let original: ReturnType<typeof downloadFile> | null = null;
+  const drop = async () => {
+    await original; // no download is left running
+    await rpc("photo_drop", { p_id: id }).catch(() => null);
+  };
+  // at once: the member sees the photo is being looked at (edited on the way, gone at the end)
+  const status = await sendGroup(replyBody(m, LOOKING_TEXT), 5).catch(() => null);
+  const statusId = Number(status?.message_id) || 0;
+  const unstatus = () =>
+    statusId ? tgQuiet("deleteMessage", { chat_id: chat, message_id: statusId }) : Promise.resolve(null);
+  /** An early end: the status message becomes the notice (a new message when that fails). */
+  const tell = async (text: string) => {
+    const edited = statusId ? await tgQuiet("editMessageText", { chat_id: chat, message_id: statusId, text }) : null;
+    if (!edited) {
+      await unstatus();
+      await say(text);
+    }
+  };
   await typing(m);
-  const f = await downloadFile(t.photo.file_id, MAX_IMAGE_BYTES);
+  // the judges look at the ≤1280 px copy (quicker); the bot keeps the original
+  original = t.photo.view ? downloadFile(t.photo.file_id, MAX_IMAGE_BYTES) : null;
+  const f = (t.photo.view ? await downloadFile(t.photo.view, MAX_IMAGE_BYTES) : null) || (await original) ||
+    await downloadFile(t.photo.file_id, MAX_IMAGE_BYTES);
   if (!f) {
     await drop();
-    return say("📷 نتونستم عکس رو باز کنم (شاید خیلی بزرگه)؛ دوباره بفرستش.");
+    return tell("📷 نتونستم عکس رو باز کنم (شاید خیلی بزرگه)؛ دوباره بفرستش.");
   }
   const url = `data:${mimeOf(f.path)};base64,${toBase64(f.bytes)}`;
-  const { first, judges } = await judgePanel(url, () => typing(m));
+  const { first, judges } = await judgePanel(url, {
+    wait: () => typing(m),
+    tier: "mid",
+    progress: () =>
+      void (statusId && tgQuiet("editMessageText", { chat_id: chat, message_id: statusId, text: SECOND_LOOK_TEXT })),
+  });
   if (!first) {
     await drop();
-    return say("😴 الان داورها در دسترس نیستن؛ چند دقیقه دیگه همین عکس رو دوباره بفرست.");
+    return tell("😴 الان داورها در دسترس نیستن؛ چند دقیقه دیگه همین عکس رو دوباره بفرست.");
   }
   if (first.kind !== "showcase") {
     await drop();
+    await unstatus();
     if (first.kind === "error") return answerPhoto(m, t.caption, t.photo);
     if (first.kind === "unrelated") return say(UNRELATED_JOKE);
     const mode = await rpc("mod_mode").catch(() => "on");
@@ -621,10 +723,12 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
       (text) => replyBody(m, text),
     );
   }
-  // The bot's own copy (the bytes are already here): uploaded while the scores are saved.
-  const { ext, type } = imageType(f.path);
+  // The bot's own copy (the original; the judges' copy when it could not be fetched): uploaded
+  // while the scores are saved.
+  const keep = (await original) || f;
+  const { ext, type } = imageType(keep.path);
   const path = photoPath(chat, id, ext);
-  const stored = uploadObject(PHOTO_BUCKET, path, f.bytes, type);
+  const stored = uploadObject(PHOTO_BUCKET, path, keep.bytes, type);
   const final = combine(judges);
   const ref = judges[0];
   const tips = tipsFor(final.scores);
@@ -670,6 +774,7 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
   }
   await rpc("photo_media", { p_id: id, p_path: kept ? path : null, p_card: card?.message_id ?? null })
     .catch(() => null);
+  await unstatus();
 }
 
 /**
@@ -869,7 +974,7 @@ export async function rescoreOne(it: any): Promise<"done" | "skip" | "busy"> {
     return "skip";
   }
   const url = `data:${mimeOf(f.path)};base64,${toBase64(f.bytes)}`;
-  const { first, judges } = await judgePanel(url);
+  const { first, judges } = await judgePanel(url, { tier: "bg" });
   if (!first) {
     await skip(false, true);
     return "busy";

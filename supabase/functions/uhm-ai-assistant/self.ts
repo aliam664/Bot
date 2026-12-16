@@ -84,3 +84,24 @@ export function selfKnowledge(live: Live = LIVE_DEFAULTS): string {
 - معنی اسم «UHM» یا تاریخچه‌ی گروه و آدم‌ها رو بدونی (هیچ‌جا نوشته نشده؛ حدس نزن). اسم هر کس همونیه که تو «وضعیت» اومده.
 - ساعت و تاریخ رو فقط از «وضعیت» بدون.`;
 }
+
+/**
+ * The short self-knowledge for an ordinary chat turn (the full one costs ~1,200 tokens and is
+ * sent only when the message is about the assistant or one of its features — needsSelf).
+ */
+export function selfBrief(live: Live = LIVE_DEFAULTS): string {
+  const can = [
+    "گپ (تگ یا ریپلای، بی‌وقفه)",
+    "راهنمای بازی‌ها و دستورهای ربات",
+    "کمک فنی اسِتو فقط از کارت‌ها و عیب‌یابی log.txt",
+    "شروع بازی‌ها و نشون دادن جدول‌ها با act",
+    ...(live.photo
+      ? [`نمره‌ی عکس از ۱۰۰ (عکس + تگ + «نمره بده»، روزی ${faNum(live.photo_daily)} عکس، جدول /photos)`]
+      : []),
+    ...(live.memory ? ["حافظه‌ی بلندمدت («یادت باشه…»، «چی ازم یادته؟»، «فراموشم کن»)"] : []),
+    ...(live.remind ? ["یادآوری («ساعت ۱۰ یادم بنداز…»)"] : []),
+    ...(live.sticker === "off" ? [] : ["استیکر (با فیلد sticker)"]),
+  ];
+  return `خودت (دستیار UHM): ${can.join("، ")}.
+نمی‌تونی: پیام خصوصی بدی، کسی رو بن کنی یا امتیازش رو دستی عوض کنی، جواب بازی در جریان رو بگی، اینترنت بگردی یا خبر روز بدونی، عکس بسازی، ویس و ویدیو بفهمی؛ معنی «UHM» و تاریخچه‌ی آدم‌ها رو نمی‌دونی (حدس نزن). ساعت و تاریخ فقط از «وضعیت».`;
+}

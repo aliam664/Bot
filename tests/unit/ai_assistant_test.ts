@@ -66,9 +66,39 @@ Deno.test("rankModels picks the newest model of each family, best first", () => 
   ]);
   assertEquals(gem, [
     { model: "gemini-3.1-flash-lite-preview", rank: 10 },
-    { model: "gemini-2.5-flash", rank: 15 },
-    { model: "gemma-4-31b-it", rank: 20 },
+    { model: "gemini-2.5-flash-lite", rank: 11 },
+    { model: "gemini-2.5-flash", rank: 19 },
+    { model: "gemma-4-31b-it", rank: 22 },
   ]);
+  // the free list of 2026-12 (measured 2026-12-15): the quick flash versions (3.0–3.6) before the
+  // slow 3.7 / 3.8, Hydrogen (always thinks) last; up to 10 models a key, each with its own quota
+  assertEquals(
+    rankModels(PROVIDERS.gemini, [
+      "models/gemini-4-hydrogen",
+      "models/gemini-3.8-flash",
+      "models/gemini-3.7-flash",
+      "models/gemini-3.6-flash",
+      "models/gemini-3.5-flash",
+      "models/gemini-3-flash-preview",
+      "models/gemini-3.5-flash-lite",
+      "models/gemini-3.1-flash-lite",
+      "models/gemma-4-31b-it",
+      "models/gemma-4-26b-a4b-it",
+      "models/gemini-4-carbon",
+    ]),
+    [
+      { model: "gemini-3.5-flash-lite", rank: 10 },
+      { model: "gemini-3.1-flash-lite", rank: 11 },
+      { model: "gemini-3.6-flash", rank: 14 },
+      { model: "gemini-3.5-flash", rank: 15 },
+      { model: "gemini-3-flash-preview", rank: 16 },
+      { model: "gemini-3.8-flash", rank: 19 },
+      { model: "gemini-3.7-flash", rank: 20 },
+      { model: "gemma-4-31b-it", rank: 22 },
+      { model: "gemma-4-26b-a4b-it", rank: 23 },
+      { model: "gemini-4-hydrogen", rank: 25 },
+    ],
+  );
   // stable beats preview of the same version
   assertEquals(
     rankModels(PROVIDERS.gemini, ["gemini-2.5-flash-lite-preview-06-17", "gemini-2.5-flash-lite"])[0].model,

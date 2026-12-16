@@ -244,9 +244,14 @@ export async function runScenario(
   Math.random = rnd;
   (globalThis as any).Date = FakeDate;
   (globalThis as any).fetch = fakeFetch;
-  (globalThis as any).setTimeout = (fn: () => void) => {
-    queueMicrotask(fn);
-    return 0;
+  // no real waiting: a 0 ms timer runs as a microtask; a longer one (a race / a time limit) as
+  // the next macrotask, so the fake answers (microtasks) that are already on their way win it
+  (globalThis as any).setTimeout = (fn: () => void, ms?: number) => {
+    if (!ms || ms <= 0) {
+      queueMicrotask(fn);
+      return 0;
+    }
+    return realSetTimeout(fn, 0);
   };
   console.error = (...args: unknown[]) => current!.trace.push({ kind: "console", args: args.map(String) });
   console.log = console.error;
