@@ -397,7 +397,10 @@ Deno.test({
         await save(db, r.id, total, scores(total / 10));
         if (msg === 1) await one(db, "select public.uhm_ai_photo_media($1, '1001/w1.jpg', 7001)", [r.id]);
       }
-      assertEquals(await one(db, "select public.uhm_ai_photo_week_claim()"), [], "not due outside Friday night");
+      // (only meaningful outside Friday night in Tehran; the suite may well run on a Friday evening)
+      if (!(await one(db, "select public.uhm_ai_photo_week_due()"))) {
+        assertEquals(await one(db, "select public.uhm_ai_photo_week_claim()"), [], "not due outside Friday night");
+      }
       await db.exec(`create or replace function public.uhm_ai_photo_week_due() returns boolean
         language sql as $$ select true $$`);
       const list = await one(db, "select public.uhm_ai_photo_week_claim()");

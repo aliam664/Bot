@@ -36,6 +36,8 @@
 //            admins marked so) — never under technical help, moderation or a sad message.
 //            A sticker sent as a reply to the bot is a chat turn too («[استیکر 😂: …]»).
 //   reply    the message the member replied to goes into the prompt («پیامی که … ریپلای کرده»)
+import { hasSetup, setupLine } from "./insight.ts";
+import { noteUnanswered } from "./unanswered.ts";
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
@@ -61,7 +63,7 @@ import {
 } from "./persona.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import { liveMode, LiveReply } from "./live.ts";
-import { faNum, normalizeQuestion, sha256Hex } from "./text.ts";
+import { faNum } from "./text.ts";
 import { isPre, runPost, runPre, tehranStamp } from "./actions.ts";
 import {
   FORGOT_TEXT,
@@ -367,6 +369,17 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
       "اگه منظورش نمره‌ی عکسه: عکسی همراه این پیام نیست؛ بگو عکس رو بفرسته و تو کپشنش تگت کنه و بنویسه «نمره بده».",
     );
   }
+  // a setup the scanner found (not typed by the member): asked once to confirm, on a technical question
+  const ins = profile?.insight;
+  if (cards.length && hasSetup(ins?.setup) && !ins?.self_setup) {
+    if (await rpc("once_claim", { p_key: `setup_ask:${m.from.id}` }).catch(() => false)) {
+      notes.push(
+        `آخر جوابت کوتاه و طبیعی یه بار بپرس سیستمش «${
+          setupLine(ins!.setup, 4)
+        }»ـه یا نه، و اگه نه با دستور /mysetup درستش کنه (فقط همین یه بار).`,
+      );
+    }
+  }
   const finglish = isFinglish(text);
   const stickerTags: string[] = live.sticker === "off" || SAD.test(text)
     ? []
@@ -484,10 +497,13 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     return;
   }
   if (out.route === "ac" && !used.length && text && worthUnanswered(text)) {
-    const hash = await sha256Hex(`unanswered|${normalizeQuestion(text)}`);
-    await rpc("kb_unanswered_add", { p_hash: hash, p_question: text.slice(0, 500), p_chat: m.chat.id }).catch(() =>
-      null
-    );
+    await noteUnanswered({
+      question: text,
+      chat: m.chat.id,
+      message: target,
+      user: m.from.id,
+      name: playerName(m.from),
+    }).catch(() => null);
   }
   const keep = used.length ? Math.max(keepMin, ANSWER_KEEP_MIN) : keepMin;
   const picked = stickerTag ? await pickSticker(m.chat.id, m.from.id, stickerTag, askedSticker ? "ask" : "chat") : null;

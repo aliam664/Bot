@@ -1,6 +1,6 @@
 // Routes one Telegram update (called by uhm-wordle):
 //   0. AI assistant traffic ("ai:*" buttons, admins' private messages incl. photos/files,
-//      /learn in groups) → uhm-ai-assistant
+//      /learn in groups, /faq and /mysetup anywhere, new members to welcome) → uhm-ai-assistant
 //   1. dashboard traffic → uhm-admin-dashboard (which may hand it to uhm-wordchain-service)
 //      1b. Assetto Corsa log files (log.txt, …) in groups / private chats → uhm-ai-assistant
 //   2. "duel:*" / "fun:*" buttons, guide phrases, duel invitations, fun commands, number guesses,
@@ -43,6 +43,8 @@ const DASHBOARD_COMMAND = commandRegex(["dashboard"]);
 /** "/learn …" (text or photo caption): an admin teaching the assistant's knowledge base. */
 const LEARN_COMMAND = new RegExp(`^/learn(?:@${BOT_USERNAME})?(?:\\s|$)`, "i");
 const ADMIN_COMMAND = commandRegex(["admin"]);
+/** The assistant's member commands: /faq (top problems) and /mysetup («🖥 سیستم من»), groups and private. */
+const ASSISTANT_COMMAND = commandRegex(["faq", "mysetup"]);
 /** "پین راهنما" / "پین بازی" — pin the guide. */
 const PIN_GUIDE = /^(پین\s+راهنما|پین\s+بازی)$/u;
 /** "/photos" or «🏆 برترین عکس‌ها»: the photo contest ranking of uhm-ai-assistant. */
@@ -124,6 +126,16 @@ export async function handleUpdate(u: any) {
 
   if (isGroupChat(m?.chat) && LEARN_COMMAND.test(String(m.text ?? m.caption ?? "").trim())) {
     if (await askAssistant(u)) return;
+  }
+  if (
+    (isGroupChat(m?.chat) || m?.chat?.type === "private") && m?.from?.id && !m.from.is_bot &&
+    ASSISTANT_COMMAND.test(String(m.text ?? "").trim())
+  ) {
+    if (await askAssistant(u)) return;
+  }
+  // A new member: the assistant welcomes them (in the background) and the chain goes on.
+  if (isGroupChat(m?.chat) && Array.isArray(m.new_chat_members) && m.new_chat_members.length) {
+    await askAssistant(u);
   }
 
   // ── 1. Admin dashboard ───────────────────────────────────────────────────
