@@ -313,7 +313,8 @@ Deno.test("admin /ai shows the panel", async () => {
   assertEquals(handled(t), true);
   const m = tgCalls(t, "sendMessage")[0];
   assert(m.text.includes("دستیار هوشمند ربات") && m.text.includes("🟢 ۲ از ۳ مدل آماده"), m.text);
-  assertEquals(m.reply_markup.inline_keyboard[0].map((b: any) => b.callback_data), ["ai:add", "ai:keys"]);
+  assertEquals(m.reply_markup.inline_keyboard[0].map((b: any) => b.callback_data), ["ai:cat:k", "ai:cat:q"]);
+  assert(m.reply_markup.inline_keyboard.flat().some((b: any) => b.callback_data === "ai:hl"), "🩺 status");
 });
 
 Deno.test("admin pastes a key: deleted at once, validated, classified, stored — never shown", async () => {
@@ -458,6 +459,10 @@ Deno.test("cron: tags the waiting users once a slot is free", async () => {
     reminders: 0,
     stickers: false,
     losses: 0,
+    insight: false,
+    unanswered_clean: false,
+    health: false,
+    weekly: false,
   });
   const sent = tgCalls(t, "sendMessage");
   assert(sent[0].text.includes('<a href="tg://user?id=501">Ali &lt;b&gt;</a>'), sent[0].text);
@@ -523,4 +528,91 @@ Deno.test("group-fun: a pasted key never travels on, even when the assistant is 
     fn: { "uhm-ai-assistant": { handled: false } },
   });
   assertEquals(forwardedTo(admin), ["uhm-ai-assistant", "uhm-admin-dashboard", "uhm-dooz-gateway"]);
+});
+
+// ─── extras: /faq, /mysetup, «خلاصه بگو», the welcome ─────────────────────────────────
+Deno.test("/faq in the group: the top problems with a button each; a button sends the solution", async () => {
+  const t = await run({
+    request: { headers: hook, body: groupMsg("/faq") },
+    db: {
+      "rpc:uhm_ai_faq_list": [{ id: 4, problem: "فرمون برعکس می‌چرخه", hits: 9 }, { id: 7, problem: "CM باز نمیشه" }],
+    },
+  });
+  assertEquals(handled(t), true);
+  const m = said(t)[0];
+  assert(m.text.includes("فرمون برعکس می‌چرخه") && m.text.includes("CM باز نمیشه"), m.text);
+  assertEquals(m.reply_markup.inline_keyboard.map((r: any) => r[0].callback_data), ["ai:fq:4", "ai:fq:7"]);
+
+  const c = await run({
+    request: { headers: hook, body: callback("ai:fq:4", { chat: { id: GROUP, type: "supergroup" } }) },
+    db: { "rpc:uhm_ai_faq_card": { id: 4, problem: "فرمون برعکس", solution: "تیک <Invert> رو بزن", photos: [] } },
+  });
+  assertEquals(handled(c), true);
+  assert(said(c)[0].text.includes("تیک &lt;Invert&gt; رو بزن"));
+  assertEquals(rpcBodies(c, "kb_hit")[0].p_ids, [4]);
+});
+
+Deno.test("/mysetup: saves the member's own words; the buttons belong to the owner only", async () => {
+  const t = await run({
+    request: { headers: hook, body: privateMsg(501, "/mysetup gtx 1650، رم 8 گیگ، فرمون g29") },
+    db: {
+      "rpc:uhm_ai_insight_self": { ok: true },
+      "rpc:uhm_ai_insight_get": { setup: { gpu: "GTX 1650", ram: "8GB", wheel: "G29" } },
+      "rpc:uhm_ai_insight_same": 2,
+    },
+  });
+  assertEquals(handled(t), true);
+  const self = rpcBodies(t, "insight_self")[0];
+  assertEquals([self.p_user, self.p_setup.gpu, self.p_setup.wheel], [501, "GTX 1650", "G29"]);
+  assert(said(t)[0].text.includes("GTX 1650"), said(t)[0].text);
+
+  const other = await run({ request: { headers: hook, body: callback("ai:my:d:501", { from: { id: 502 } }) } });
+  assertEquals(rpcBodies(other, "insight_clear_setup").length, 0, "someone else cannot delete it");
+  const own = await run({ request: { headers: hook, body: callback("ai:my:d:501", { from: { id: 501 } }) } });
+  assertEquals(rpcBodies(own, "insight_clear_setup")[0].p_user, 501);
+});
+
+Deno.test("«@bot خلاصه بگو»: the last two hours in a few lines (rate-limited)", async () => {
+  const t = await run({
+    request: { headers: hook, body: groupMsg("@UHM009_BOT خلاصه بگو") },
+    db: {
+      "rpc:uhm_ai_rate_claim": true,
+      "rpc:uhm_ai_group_recent": [
+        "کسی می‌دونه CM چرا باز نمیشه",
+        "ارور میده",
+        "net framework رو نصب کن",
+        "کدوم ورژن؟",
+        "۴.۸",
+        "باشه الان",
+        "درست شد مرسی",
+        "خواهش",
+        "بریم سرور؟",
+      ].map((t, i) => ({ name: i % 2 ? "Sara" : "Ali", t })),
+      "rpc:uhm_ai_candidates": [gemini],
+    },
+    http: { "generativelanguage.googleapis.com": answer("🛠 Ali مشکل باز نشدن CM داشت که با نصب net framework حل شد.") },
+  });
+  assertEquals(handled(t), true);
+  const out = said(t).map((b) => b.text).join("\n");
+  assert(out.includes("net framework"), out);
+  assertEquals(rpcBodies(t, "group_recent")[0].p_minutes, 120);
+
+  const busy = await run({
+    request: { headers: hook, body: groupMsg("@UHM009_BOT خلاصه بگو") },
+    db: { "rpc:uhm_ai_rate_claim": false },
+  });
+  assertEquals(rpcBodies(busy, "group_recent").length, 0, "once per ten minutes");
+});
+
+Deno.test("a new member gets a short welcome that deletes itself; the chain goes on", async () => {
+  const t = await run({
+    request: {
+      headers: hook,
+      body: groupMsg(undefined, { new_chat_members: [{ id: 901, first_name: "Nima", is_bot: false }] }),
+    },
+    db: { "rpc:uhm_ai_extra_view": { welcome: true }, "rpc:uhm_ai_welcome_claim": true, "rpc:uhm_ai_kb_view": {} },
+  });
+  assertEquals(handled(t), false);
+  const w = said(t)[0];
+  assert(w.text.includes("tg://user?id=901") && w.text.includes("خوش اومدی"), w.text);
 });

@@ -10,6 +10,12 @@
 //   • due reminders («ساعت ۱۰ یادم بنداز …», actions.ts) → the member is tagged in the group.
 //   • the one-time photo re-score (while nobody chats with the bot): a few photos per run, then
 //     the admins' «before → after» report and one note in the group (photo_score.ts).
+//   • member insight («🧠 پرونده‌ی اعضا», insight.ts): a chunk of every member's group messages,
+//     2 members a run, bg tier (never the chat reserve).
+//   • the old «❓ بی‌جواب‌ها» rows are cleaned once by the AI (unanswered.ts).
+//   • every 15 minutes the bot's rights in each group (told to the admins on a change) and the
+//     deletions Telegram would refuse are dropped (health.ts).
+//   • Friday from 21:30 (Tehran) → the weekly report to the bot admins (health.ts).
 // Cron job uhm-ai-auto-tick ({"auto":true}, every 10 s when uhm_ai_auto_due()):
 //   • automatic answers in the knowledge-base group (auto.ts), after the response.
 // {"trial":true}: the automatic answers tried on the group's history (auto_trial.ts).
@@ -25,6 +31,9 @@ import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
 import { runPhotoRescore, runPhotoWeek } from "./photo_score.ts";
 import { runStickerLearning, runStickerLosses } from "./stickers.ts";
+import { runInsight } from "./insight.ts";
+import { runUnansweredClean } from "./unanswered.ts";
+import { runHealth, runWeekly } from "./health.ts";
 
 export function backText(users: { user_id: number; name: string }[]) {
   const tags = users.map((u) => `<a href="tg://user?id=${Number(u.user_id)}">${esc(u.name)}</a>`).join("، ");
@@ -47,6 +56,16 @@ export async function runJob() {
   if (week) await background(() => runPhotoWeek());
   const rescore = await rpc("photo_rescore_due").catch(() => false);
   if (rescore) await background(() => runPhotoRescore().then(() => undefined));
+  const [insight, cleanup, health, weekly] = await Promise.all([
+    rpc("insight_due").catch(() => false),
+    rpc("unanswered_dirty_due").catch(() => false),
+    rpc("health_due").catch(() => false),
+    rpc("weekly_due").catch(() => false),
+  ]);
+  if (health) await background(() => runHealth().then(() => undefined));
+  if (weekly) await background(() => runWeekly().then(() => undefined));
+  if (cleanup) await background(() => runUnansweredClean().then(() => undefined));
+  if (insight) await background(() => runInsight().then(() => undefined));
   if (learn || vectors) {
     knowledge = !!learn;
     await background(async () => {
@@ -64,6 +83,10 @@ export async function runJob() {
     reminders,
     stickers: !!stickers,
     losses,
+    insight: !!insight,
+    unanswered_clean: !!cleanup,
+    health: !!health,
+    weekly: !!weekly,
   };
 }
 

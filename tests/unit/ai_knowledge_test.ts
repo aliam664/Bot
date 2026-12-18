@@ -83,7 +83,7 @@ Deno.test("threads: reply links, albums, the same person writing on, a loose ans
   assertEquals(of(5), [5]);
   assertEquals(of(6), [6, 7], "an answer without a reply right after an unanswered question");
   assertEquals(of(8), [8, 9]);
-  const cand = threads.filter(learn.isCandidate).map((t: any) => t.ids[0]).sort();
+  const cand = threads.filter((t: any) => learn.isCandidate(t)).map((t: any) => t.ids[0]).sort();
   assertEquals(cand, [1, 6]);
 });
 

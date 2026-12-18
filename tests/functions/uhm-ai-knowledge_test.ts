@@ -443,6 +443,10 @@ Deno.test("learning job: only Q&A conversations reach the model, anonymous; inve
     reminders: 0,
     stickers: false,
     losses: 0,
+    insight: false,
+    unanswered_clean: false,
+    health: false,
+    weekly: false,
   });
   assertEquals(fetches(t).filter((e) => e.url.includes("api.groq.com")).length, 1, "the extraction prefers Groq");
   assertEquals(providerCalls(t).length, 1, "the judge is another provider");
@@ -555,7 +559,7 @@ Deno.test("panel: 📚 home, settings cycle, admins only", async () => {
   assert(e.text.includes("دانشنامه‌ی گروه") && e.text.includes("AC Help") && e.text.includes("۵۲۰۰"), e.text);
   assert(e.text.includes("CM باز نمیشه (۹)"));
   const buttons = e.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
-  for (const d of ["ai:kbr:0", "ai:kbu:0", "ai:kbadd", "ai:kbq", "ai:kbrun", "ai:kbs", "ai:kbimp", "ai:p"]) {
+  for (const d of ["ai:kbr:0", "ai:un:l:0", "ai:kbadd", "ai:kbq", "ai:kbrun", "ai:kbs", "ai:kbimp", "ai:p"]) {
     assert(buttons.includes(d), d);
   }
 
@@ -575,7 +579,7 @@ Deno.test("panel: 📚 home, settings cycle, admins only", async () => {
     db: { "rpc:uhm_ai_admin_view": { settings: { enabled: true }, capacity: {}, keys: [], today: {} } },
   });
   const rows = tgCalls(main, "sendMessage")[0].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
-  assert(rows.includes("ai:kb"), "the /ai panel links the knowledge base");
+  assert(rows.includes("ai:cat:q"), "the /ai panel links the knowledge base (its category)");
 });
 
 Deno.test("panel: review queue approve → card goes live, its photos are archived", async () => {
@@ -735,6 +739,10 @@ Deno.test("cron: new and edited cards get their vectors in one batch; a failure 
     reminders: 0,
     stickers: false,
     losses: 0,
+    insight: false,
+    unanswered_clean: false,
+    health: false,
+    weekly: false,
   });
   assertEquals(req.requests.map((r: any) => r.content.parts[0].text), ["CM باز نمی‌شه — content manager", "صفحه سیاه"]);
   const set = rpcBodies(t, "kb_emb_set")[0];

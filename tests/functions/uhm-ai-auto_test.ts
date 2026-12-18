@@ -29,9 +29,20 @@ const OWNER = 7244631843;
 const gemini = { key_id: 1, provider: "gemini", model: "gemini-2.5-flash-lite", secret: FAKE.gemini };
 const answer = (content: string) => ({ __status: 200, __body: { choices: [{ message: { content } }] } });
 const vec = Array.from({ length: 8 }, (_, i) => (i === 0 ? 1 : 0.1));
-const gem = (chat?: (body: any) => unknown) => (body: any, url: URL) =>
+/** The triage call (triage.ts) is recognised by its JSON shape; by default a sure technical problem. */
+const isTriage = (body: any) => String(body?.messages?.[0]?.content || "").includes('{"kind":"…"');
+const TRIAGE_OK = JSON.stringify({
+  kind: "problem",
+  confidence: 92,
+  q: "فرمون برعکس می‌چرخه",
+  vague: false,
+  clarify: "",
+});
+const gem = (chat?: (body: any) => unknown, triage = TRIAGE_OK) => (body: any, url: URL) =>
   url.pathname.includes(":batchEmbedContents")
     ? { __status: 200, __body: { embeddings: body.requests.map(() => ({ values: vec })) } }
+    : isTriage(body)
+    ? answer(triage)
     : chat?.(body);
 const SETTINGS = {
   enabled: true,
@@ -190,10 +201,11 @@ Deno.test("auto: after the wait — a sure card, confirmed by the AI → answer 
     "owner",
     [2],
     0.84,
-    1,
+    2, // the triage + the answer
   ]);
   assertEquals(rpcBodies(t, "kb_hit")[0].p_ids, [2]);
-  assert(rpcBodies(t, "cache_put")[0].p_answer.includes('"ids":[2]'));
+  assert(rpcBodies(t, "cache_put").some((b) => String(b.p_answer).includes('"ids":[2]')));
+  assert(rpcBodies(t, "cache_put").some((b) => String(b.p_answer).includes('"kind":"problem"')), "the triage cached");
 });
 
 Deno.test("auto: after the wait — someone answered / the admin is talking / limits → silent, no AI", async () => {
@@ -264,7 +276,7 @@ Deno.test("auto: the AI says the card does not solve it → silent (remembered),
     http: { "generativelanguage.googleapis.com": gem(() => answer("NO_ANSWER")) },
   });
   assertEquals(finishes(t), [[1, "skip", "unsure_ai"]]);
-  assertEquals(rpcBodies(t, "cache_put")[0].p_answer, "NO_ANSWER");
+  assert(rpcBodies(t, "cache_put").some((b) => b.p_answer === "NO_ANSWER"), "the «no answer» is remembered");
   assertEquals(tgCalls(t, "sendMessage").length, 0);
 });
 
@@ -444,7 +456,7 @@ Deno.test("auto: a photo is queued and waits; when due a vision model reads it, 
   assert(prompts[1][1].content.includes("گفتگوی چند دقیقه‌ی اخیر گروه"), "recent conversation as context");
   assertEquals(groupSends(t).length, 1);
   const f = rpcBodies(t, "auto_finish")[0];
-  assertEquals([f.p_outcome, f.p_ai], ["answer", 2]);
+  assertEquals([f.p_outcome, f.p_ai], ["answer", 3], "vision + triage + answer");
 });
 
 Deno.test("auto: a showcase photo without a question stays unanswered (one vision call)", async () => {
@@ -517,4 +529,60 @@ Deno.test("auto: a real question without a card goes to «❓ بی‌جواب‌
   });
   assertEquals(finishes(t), [[1, "skip", "unsure"]]);
   assertEquals(rpcBodies(t, "kb_unanswered_add")[0].p_question, "سرور آنلاین وصل نمیشه ارور checksum میده چیکار کنم");
+});
+
+// ─── the triage (triage.ts): the AI decides with the conversation ─────────────────────
+Deno.test("auto: the triage says chatter / to a person → silent, no card search", async () => {
+  for (const kind of ["chat", "to_person", "showcase"]) {
+    const t = await run({
+      request: { headers: job, body: { auto: true } },
+      db: {
+        ...take([item(1, "لگ میشم بازیم خرابه دیگه", { state: "wait", level: "plain" })]),
+        "rpc:uhm_ai_auto_context": { ...cleanCtx, around: ["Ali: بریم یه دور سرور؟", "Sara: آره بیا"] },
+        "rpc:uhm_ai_auto_quota": { ok: true },
+        "rpc:uhm_ai_candidates": [gemini],
+      },
+      tg: { getChatAdministrators: admins },
+      http: {
+        "generativelanguage.googleapis.com": gem(
+          () => answer("نباید صدا زده بشه"),
+          JSON.stringify({ kind, confidence: 90, q: "", vague: false, clarify: "" }),
+        ),
+      },
+    });
+    assertEquals(finishes(t), [[1, "skip", `triage_${kind}`]], kind);
+    assertEquals(rpcBodies(t, "kb_search").length, 0, kind);
+    assertEquals(groupSends(t).length, 0, kind);
+  }
+});
+
+Deno.test("auto: a real but vague problem without a card → one friendly clarifying question", async () => {
+  const vague = JSON.stringify({
+    kind: "problem",
+    confidence: 85,
+    q: "بازی خراب می‌شه",
+    vague: true,
+    clarify: "کارت گرافیکت چیه و تو چه مپی این‌طوری می‌شه؟",
+  });
+  const t = await run({
+    request: { headers: job, body: { auto: true } },
+    db: {
+      ...take([item(1, "بازیم خراب شده چیکار کنم", { state: "wait", level: "plain" })]),
+      "rpc:uhm_ai_auto_context": cleanCtx,
+      "rpc:uhm_ai_auto_quota": { ok: true },
+      "rpc:uhm_ai_kb_search": { rev: 4, items: [] },
+      "rpc:uhm_ai_kb_emb_key": { key_id: 3, secret: FAKE.gemini },
+      "rpc:uhm_ai_kb_semantic": { items: [] },
+      "rpc:uhm_ai_rate_claim": true,
+      "rpc:uhm_ai_candidates": [gemini],
+    },
+    tg: { getChatAdministrators: admins },
+    http: { "generativelanguage.googleapis.com": gem(() => answer("x"), vague) },
+  });
+  const sent = groupSends(t);
+  assertEquals(sent.length, 1);
+  assert(sent[0].text.includes("کارت گرافیکت چیه"), sent[0].text);
+  assertEquals(sent[0].reply_parameters.message_id, 701);
+  assertEquals(finishes(t), [[1, "done", "clarify"]]);
+  assertEquals(rpcBodies(t, "rate_claim")[0].p_key, `clarify:${GROUP}:501`);
 });

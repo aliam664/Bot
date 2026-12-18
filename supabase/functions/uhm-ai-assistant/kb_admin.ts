@@ -9,6 +9,7 @@ import { runKnowledge, type RunResult, saveCard } from "./kb_learn.ts";
 import { archivePhotos, downloadFile, MAX_PHOTOS, sendPhotos } from "./media.ts";
 import { esc, faNum, tehranTime } from "./text.ts";
 import { background } from "./background.ts";
+import { UN_PAGE, unansweredList } from "./unanswered.ts";
 
 const HTML = { parse_mode: "HTML", link_preview_options: { is_disabled: true } } as const;
 type Button = { text: string; callback_data: string };
@@ -69,7 +70,7 @@ export function homeView(v: any) {
     reply_markup: kb([
       [
         b(`📥 منتظر تأیید (${faNum(v.pending || 0)})`, "ai:kbr:0"),
-        b(`❓ بی‌جواب‌ها (${faNum(v.unanswered || 0)})`, "ai:kbu:0"),
+        b(`❓ بی‌جواب‌ها (${faNum(v.unanswered || 0)})`, "ai:un:l:0"),
       ],
       [b("➕ آموزش دستی", "ai:kbadd"), b("🔎 جستجو", "ai:kbq")],
       [b("▶️ تحلیل همین الان", "ai:kbrun"), b("⚙️ تنظیمات", "ai:kbs")],
@@ -116,29 +117,6 @@ ${photos.length ? `📷 ${faNum(photos.length)} عکس · ` : ""}${SOURCES[c.sou
   if (offset !== undefined) rows.push([b("⏭ بعدی", `ai:kbr:${offset + 1}`), b("« دانشنامه", "ai:kb")]);
   else rows.push([...(c.status === "approved" ? [b("🗑 حذف", `ai:kbd:${id}`)] : []), b("« دانشنامه", "ai:kb")]);
   return { text: text.slice(0, 4000), ...HTML, reply_markup: kb(rows) };
-}
-
-function unansweredView(r: any, offset: number) {
-  const items: any[] = r?.items || [];
-  const total = Number(r?.total || 0);
-  const text = !items.length
-    ? "❓ <b>سوال‌های بی‌جواب</b>\n\nفعلاً سوالی نیست که جوابش رو ندونم 🎉"
-    : `❓ <b>سوال‌های بی‌جواب</b> (${
-      faNum(total)
-    })\nسوال‌هایی که تو گروه پرسیدن و بلد نبودم. روی ✍️ بزن و جوابش رو بنویس تا یاد بگیرم.\n\n` +
-      items.map((u, i) =>
-        `${faNum(offset + i + 1)}. ${esc(cut(u.question, 160))}${u.asks > 1 ? ` (${faNum(u.asks)} بار)` : ""}`
-      ).join("\n");
-  const rows: Button[][] = items.map((u, i) => [
-    b(`✍️ جواب ${faNum(offset + i + 1)}`, `ai:kbua:${u.id}`),
-    b("✖️ بی‌خیال", `ai:kbux:${u.id}:${offset}`),
-  ]);
-  const nav: Button[] = [];
-  if (offset > 0) nav.push(b("« قبلی", `ai:kbu:${Math.max(0, offset - 5)}`));
-  if (offset + items.length < total) nav.push(b("بعدی »", `ai:kbu:${offset + 5}`));
-  if (nav.length) rows.push(nav);
-  rows.push([b("« دانشنامه", "ai:kb")]);
-  return { text, ...HTML, reply_markup: kb(rows) };
 }
 
 async function settingsView() {
@@ -275,16 +253,16 @@ export async function kbCallback(q: any, parts: string[]) {
       await rpc("kb_card_delete", { p_id: id });
       await answerCallback(q, "حذف شد");
       return home();
-    case "kbu":
+    case "kbu": {
       await answerCallback(q);
-      return edit(
-        unansweredView(await rpc("kb_unanswered_list", { p_offset: Math.max(0, id || 0) }), Math.max(0, id || 0)),
-      );
+      const off = Math.max(0, id || 0);
+      return edit(unansweredList(await rpc("kb_unanswered_list", { p_offset: off, p_limit: UN_PAGE }), off));
+    }
     case "kbua": {
       const u = await rpc("kb_unanswered_get", { p_id: id });
       if (!u) {
         await answerCallback(q, "این سوال دیگه تو لیست نیست");
-        return edit(unansweredView(await rpc("kb_unanswered_list", { p_offset: 0 }), 0));
+        return edit(unansweredList(await rpc("kb_unanswered_list", { p_offset: 0, p_limit: UN_PAGE }), 0));
       }
       return ask(
         "kb_answer",
@@ -296,7 +274,7 @@ export async function kbCallback(q: any, parts: string[]) {
       await rpc("kb_unanswered_drop", { p_id: id });
       await answerCallback(q, "از لیست برداشته شد");
       const off = Math.max(0, Number(arg2) || 0);
-      return edit(unansweredView(await rpc("kb_unanswered_list", { p_offset: off }), off));
+      return edit(unansweredList(await rpc("kb_unanswered_list", { p_offset: off, p_limit: UN_PAGE }), off));
     }
     case "kbadd":
       return ask("kb_add_q", null, PROMPTS.kb_add_q);
@@ -441,9 +419,10 @@ export async function kbSessionMessage(m: any, session: any): Promise<boolean> {
         return true;
       }
       let problem = String(data.q || "");
+      let asked: any = null;
       if (session.state === "kb_answer") {
-        const u = await rpc("kb_unanswered_get", { p_id: Number(data.uid) });
-        problem = String(u?.question || "");
+        asked = await rpc("kb_unanswered_get", { p_id: Number(data.uid) });
+        problem = String(asked?.question || "");
       }
       if (!problem) return gone("⚠️ سوال پیدا نشد؛ از اول امتحان کن.");
       const saved = await saveCard({
@@ -462,6 +441,12 @@ export async function kbSessionMessage(m: any, session: any): Promise<boolean> {
         return true;
       }
       await showCard(saved.id, "✅ یاد گرفتم! از این به بعد این سوال رو جواب می‌دم.");
+      if (asked?.message_id && text) {
+        await reply({
+          text: "📣 همین جواب رو به‌عنوان ریپلای روی پیام پرسنده تو گروه هم بفرستم؟",
+          reply_markup: kb([[b("📣 آره، بفرست", `ai:un:g:${saved.id}:${asked.chat_id}:${asked.message_id}`)]]),
+        });
+      }
       return true;
     }
     case "kb_edit_q":

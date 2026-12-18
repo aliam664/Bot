@@ -242,7 +242,12 @@ Deno.test("stickers: the main panel has the «🎭 استیکرها» button", a
     },
   });
   const all = [...tgCalls(t, "sendMessage"), ...tgCalls(t, "editMessageText")];
-  assert(all.some((b) => buttons(b).some((x) => x.callback_data === "ai:st")), "panel button");
+  assert(all.some((b) => buttons(b).some((x) => x.callback_data === "ai:cat:c")), "panel category");
+  const cat = await run({ request: { headers: hook, body: callback("ai:cat:c", admin) } });
+  assert(
+    tgCalls(cat, "editMessageText").some((b) => buttons(b).some((x) => x.callback_data === "ai:st")),
+    "panel button",
+  );
 });
 
 // ─── groups: learning and chat ───────────────────────────────────────────────────────

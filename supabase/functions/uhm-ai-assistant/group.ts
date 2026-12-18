@@ -23,6 +23,7 @@ import { sendPhotos } from "./media.ts";
 import { ask, complete } from "./pool.ts";
 import { faNum, normalizeQuestion, sha256Hex, tehranTime } from "./text.ts";
 import { describePhoto, withPhoto } from "./vision.ts";
+import { noteUnanswered } from "./unanswered.ts";
 
 const MENTION = new RegExp(`@${BOT_USERNAME}\\b`, "gi");
 /** Question words / marks (Persian + English). */
@@ -134,8 +135,13 @@ export function readCached(raw: string): { text: string; ids: number[] } {
 /** Honest "not yet": the question goes to the admins' list of things to teach. */
 async function dontKnow(m: any, question: string) {
   if (question && worthUnanswered(question)) {
-    const hash = await sha256Hex(`unanswered|${normalizeQuestion(question)}`);
-    await rpc("kb_unanswered_add", { p_hash: hash, p_question: question, p_chat: m.chat.id }).catch(() => null);
+    await noteUnanswered({
+      question,
+      chat: m.chat.id,
+      message: m.message_id,
+      user: m.from?.id ?? null,
+      name: m.from ? playerName(m.from) : null,
+    }).catch(() => null);
   }
   await rpc("note", { p_what: "kb_unknown" }).catch(() => null);
   return say(m, DONT_KNOW, ANSWER_KEEP_MIN);

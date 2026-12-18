@@ -9,11 +9,16 @@ import { isAdminChat } from "./config.ts";
 import { GUIDES, KEY_FORMATS } from "./guides.ts";
 import { validateKey } from "./pool.ts";
 import { detectKey, PROVIDER_IDS, type ProviderId, PROVIDERS } from "./providers.ts";
-import { esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
+import { clip, esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
 import { homeView, kbCallback, kbSessionMessage } from "./kb_admin.ts";
 import { autoCallback, autoSessionMessage, autoView } from "./auto_admin.ts";
 import { chatCallback, chatSessionMessage, chatView, unmuteCallback } from "./chat_admin.ts";
 import { stickerCallback, stickerPrivate, stickerSessionMessage, stickerView } from "./sticker_admin.ts";
+import { notProblemCallback } from "./auto.ts";
+import { healthView, runHealth } from "./health.ts";
+import { memberCardText } from "./insight.ts";
+import { resetTriageCaches } from "./triage.ts";
+import { unansweredCallback, unSessionMessage } from "./unanswered.ts";
 
 const AI_COMMAND = commandRegex(["ai"]);
 /** The booking bot's private admin panel; we add our entry button to it. */
@@ -102,14 +107,108 @@ ${reserveLine(s)}${speedLine(v.latency)}
     text,
     ...HTML,
     reply_markup: kb([
-      [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
-      [b("📖 راهنمای گرفتن کلید", "ai:help"), b("⚙️ سقف‌ها", "ai:set")],
-      [b("📊 مصرف امروز و ذخیره‌ی گپ", "ai:u")],
-      [b("📚 دانشنامه‌ی گروه", "ai:kb"), b("🙋 جواب خودکار", "ai:au")],
-      [b("💬 گپ، رفتار و عکس", "ai:ch"), b("🎭 استیکرها", "ai:st")],
+      [b("🔑 کلیدها و مصرف", "ai:cat:k"), b("📚 دانش و جواب‌ها", "ai:cat:q")],
+      [b("💬 گپ، رفتار و سرگرمی", "ai:cat:c"), b("👥 اعضا و سیستم‌ها", "ai:cat:m")],
+      [b("🩺 وضعیت ربات", "ai:hl")],
       [b(s.enabled ? "⏸ خاموش کردن" : "▶️ روشن کردن", "ai:tog"), b("🔄 بروزرسانی", "ai:p")],
     ]),
   };
+}
+
+const onOff = (v: unknown) => (v ? "✅" : "⏸");
+
+/** The panel's categories (each a small menu). */
+export function categoryView(cat: string, v?: { insight?: boolean; triage?: boolean; welcome?: boolean } | null) {
+  const x = v || {};
+  const back = [b("« پنل", "ai:p")];
+  switch (cat) {
+    case "k":
+      return {
+        text: "🔑 <b>کلیدها و مصرف</b>\nکلیدهای API، ظرفیت مدل‌ها، سقف سوال‌ها و ذخیره‌ی گپ.",
+        ...HTML,
+        reply_markup: kb([
+          [b("➕ افزودن کلید", "ai:add"), b("📋 کلیدها", "ai:keys")],
+          [b("📊 مصرف امروز و ذخیره‌ی گپ", "ai:u")],
+          [b("⚙️ سقف‌ها", "ai:set"), b("📖 راهنمای گرفتن کلید", "ai:help")],
+          back,
+        ]),
+      };
+    case "q":
+      return {
+        text: "📚 <b>دانش و جواب‌ها</b>\nدانشنامه‌ی گروه، سوال‌های بی‌جواب، جواب خودکار و فیلتر هوشمند مشکل‌ها.\n\n" +
+          `🧠 فیلتر هوشمند: ${
+            onOff(x.triage)
+          } — قبل از هر جواب خودکار، هوش مصنوعی با گفتگوی قبلی تصمیم می‌گیره پیام واقعاً مشکل/سوال فنیه یا گپ و شوخی.`,
+        ...HTML,
+        reply_markup: kb([
+          [b("📚 دانشنامه", "ai:kb"), b("❓ بی‌جواب‌ها", "ai:un:l:0")],
+          [b("🙋 جواب خودکار", "ai:au")],
+          [b(`🧠 فیلتر هوشمند: ${x.triage ? "روشن" : "خاموش"}`, "ai:xt:triage")],
+          back,
+        ]),
+      };
+    case "c":
+      return {
+        text: "💬 <b>گپ، رفتار و سرگرمی</b>\nگپ با ربات، قوانین رفتار، مسابقه‌ی عکس، استیکرها و خوشامد اعضای تازه.\n\n" +
+          `👋 خوشامد: ${
+            onOff(x.welcome)
+          } — به عضو تازه یه پیام کوتاه (پک، قانون‌ها، چطور بپرسه) که ۱۰ دقیقه بعد پاک می‌شه.`,
+        ...HTML,
+        reply_markup: kb([
+          [b("💬 گپ، رفتار و عکس", "ai:ch"), b("🎭 استیکرها", "ai:st")],
+          [b(`👋 خوشامد: ${x.welcome ? "روشن" : "خاموش"}`, "ai:xt:welcome")],
+          back,
+        ]),
+      };
+    default:
+      return {
+        text:
+          "👥 <b>اعضا و سیستم‌ها</b>\nپرونده‌ی هر عضو از روی همه‌ی پیام‌هاش تو گروه: سیستمش، لحن و شخصیتش، سطحش، علاقه‌هاش و مشکل‌هاش — " +
+          "ربات با همین‌ها باهاش طبیعی‌تر حرف می‌زنه و جواب مشکل رو برای سیستم خودش می‌ده. اعضا با /mysetup سیستمشون رو می‌بینن و درست می‌کنن و با «فراموشم کن» همه‌چی پاک می‌شه.\n\n" +
+          `🧠 تحلیل اعضا: ${onOff(x.insight)}`,
+        ...HTML,
+        reply_markup: kb([
+          [b("🧠 پرونده‌ی اعضا", "ai:mp:0")],
+          [b(`🧠 تحلیل خودکار: ${x.insight ? "روشن" : "خاموش"}`, "ai:xt:insight")],
+          back,
+        ]),
+      };
+  }
+}
+
+/** «🧠 پرونده‌ی اعضا»: progress + a page of members. */
+export function membersView(r: any, offset: number) {
+  const items: any[] = r?.items || [];
+  const total = Number(r?.total || 0);
+  const all = Number(r?.all_msgs || 0), used = Number(r?.msgs || 0);
+  const text = `🧠 <b>پرونده‌ی اعضا</b>\n` +
+    `${faNum(r?.done || 0)} از ${faNum(r?.members || 0)} عضو تحلیل شدن · ${
+      faNum(r?.with_setup || 0)
+    } نفر با سیستم معلوم\n` +
+    `پیام‌های خونده‌شده: ${faNum(used)} از ${faNum(all)}${
+      Number(r?.pending) ? ` · ⏳ ${faNum(r.pending)} نفر تو صف (هر دقیقه ۲ نفر، با سهم پس‌زمینه)` : " · ✅ همه به‌روز"
+    }${r?.on === false ? "\n⏸ تحلیل خودکار خاموشه." : ""}\n\n` +
+    (items.length
+      ? items.map((x, i) =>
+        `${faNum(offset + i + 1)}. ${esc(String(x.name || x.user_id))}${x.gpu ? ` · 🖥 ${esc(x.gpu)}` : ""}${
+          x.level ? ` · ${esc(x.level)}` : ""
+        } · ${faNum(x.msgs || 0)} پیام`
+      ).join("\n")
+      : "هنوز پرونده‌ای ساخته نشده؛ چند دقیقه بعد دوباره ببین.");
+  const rows: Button[][] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(
+      items.slice(i, i + 2).map((x, j) =>
+        b(`🔎 ${faNum(offset + i + j + 1)}. ${clip(String(x.name || ""), 14)}`, `ai:mv:${x.user_id}`)
+      ),
+    );
+  }
+  const nav: Button[] = [];
+  if (offset > 0) nav.push(b("« قبلی", `ai:mp:${Math.max(0, offset - 8)}`));
+  if (offset + items.length < total) nav.push(b("بعدی »", `ai:mp:${offset + 8}`));
+  if (nav.length) rows.push(nav);
+  rows.push([b("« اعضا", "ai:cat:m")]);
+  return { text: clip(text, 4000), ...HTML, reply_markup: kb(rows) };
 }
 
 /** The chat reserve in one line (the panel). */
@@ -354,6 +453,12 @@ export async function handleAdminMessage(m: any): Promise<boolean> {
       await tg("sendMessage", { chat_id: m.chat.id, ...stickerView(await rpc("sticker_view")) });
       return true;
     }
+    if (String(session.state).startsWith("un_")) {
+      if (!CANCEL.test(text)) return await unSessionMessage(m, session);
+      await rpc("session_clear", { p_user: user }).catch(() => null);
+      await tg("sendMessage", { chat_id: m.chat.id, ...homeView(await rpc("kb_view")) });
+      return true;
+    }
     if (String(session.state).startsWith("au_")) {
       if (!CANCEL.test(text)) return await autoSessionMessage(m, session);
       await rpc("session_clear", { p_user: user }).catch(() => null);
@@ -467,11 +572,50 @@ export async function handleCallback(q: any) {
   if (action === "ch") return chatCallback(q, data.split(":").slice(2));
   if (action === "st") return stickerCallback(q, data.split(":").slice(2));
   if (action === "um") return unmuteCallback(q, data.split(":").slice(2));
+  if (action === "un") return unansweredCallback(q, data.split(":").slice(2));
+  if (action === "np") return notProblemCallback(q, id);
 
   switch (action) {
     case "p":
       await answerCallback(q);
       return edit(panelView(await view()));
+    case "cat":
+      await answerCallback(q);
+      return edit(categoryView(arg, await rpc("extra_view").catch(() => ({}))));
+    case "xt": {
+      const cur = (await rpc("extra_view").catch(() => null)) || {};
+      const key = ["insight", "triage", "welcome"].includes(arg) ? arg : "triage";
+      const next = await rpc("extra_set", { [`p_${key}`]: !cur?.[key] }).catch(() => cur);
+      resetTriageCaches();
+      await answerCallback(q, next?.[key] ? "روشن شد ✅" : "خاموش شد ⏸");
+      return edit(categoryView(key === "triage" ? "q" : key === "welcome" ? "c" : "m", next || {}));
+    }
+    case "hl":
+      await answerCallback(q);
+      return edit(healthView(await rpc("health_view")));
+    case "hlc":
+      await answerCallback(q, "🔍 دارم دسترسی‌ها رو بررسی می‌کنم…");
+      await runHealth().catch((e) => console.error("ai health", String(e)));
+      return edit(healthView(await rpc("health_view")));
+    case "mp":
+      await answerCallback(q);
+      return edit(
+        membersView(await rpc("insight_list", { p_offset: Math.max(0, id || 0), p_limit: 8 }), Math.max(0, id || 0)),
+      );
+    case "mv": {
+      await answerCallback(q);
+      const r = await rpc("insight_admin_get", { p_user: id }).catch(() => null);
+      if (!r) return edit(membersView(await rpc("insight_list", { p_offset: 0, p_limit: 8 }), 0));
+      return edit({
+        text: clip(memberCardText(r), 4000),
+        ...HTML,
+        reply_markup: kb([[b("🔁 تحلیل دوباره از اول", `ai:mr:${id}`)], [b("« پرونده‌ها", "ai:mp:0")]]),
+      });
+    }
+    case "mr":
+      await rpc("insight_rescan", { p_user: id }).catch(() => null);
+      await answerCallback(q, "🔁 تو صف تحلیل دوباره قرار گرفت (چند دقیقه)");
+      return edit(membersView(await rpc("insight_list", { p_offset: 0, p_limit: 8 }), 0));
     case "tog": {
       const v = await view();
       await rpc("settings_update", { p_enabled: !v.settings?.enabled });

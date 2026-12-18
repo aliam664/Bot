@@ -853,7 +853,13 @@ Deno.test("panel: «💬 گپ، رفتار و عکس» shows the numbers and cha
     db: { "rpc:uhm_ai_admin_view": {} },
   });
   const all = tgCalls(main, "editMessageText")[0].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
-  assert(all.includes("ai:ch"), "entry in the main panel");
+  assert(all.includes("ai:cat:c"), "entry in the main panel");
+  const cat = await run({
+    request: { headers: hook, body: callback("ai:cat:c", admin) },
+    db: { "rpc:uhm_ai_extra_view": { welcome: true } },
+  });
+  const inCat = tgCalls(cat, "editMessageText")[0].reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+  assert(inCat.includes("ai:ch") && inCat.includes("ai:xt:welcome"), "inside «💬 گپ، رفتار و سرگرمی»");
 });
 
 Deno.test("panel: 🖼 shows the photo — Telegram's copy, else the stored copy", async () => {

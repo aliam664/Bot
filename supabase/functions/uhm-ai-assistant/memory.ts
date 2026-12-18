@@ -20,6 +20,7 @@ import { rpc } from "./clients.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import type { ChatMessage } from "./providers.ts";
 import { esc, faNum } from "./text.ts";
+import { type Insight, insightBlock, insightText } from "./insight.ts";
 
 export interface Profile {
   nick?: string | null;
@@ -28,6 +29,8 @@ export interface Profile {
   stats?: { msgs?: number; words?: number; emoji?: number; latin?: number };
   /** Written by the admins (uhm_ai_profiles). */
   manual?: { about?: string; tone?: string; mock?: number } | null;
+  /** Built from everything they wrote in the groups (insight.ts). */
+  insight?: Insight | null;
 }
 
 const EMOJI = /\p{Extended_Pictographic}/gu;
@@ -84,6 +87,7 @@ export function profileBlock(p: Profile | null | undefined): string {
     about ? `- شناخت کلی: ${about}` : "",
     tone ? `- لحن با او: ${tone}` : "",
     ...facts.map((f) => `- ${cut(f, 120)}`),
+    insightBlock(p.insight),
   ].filter(Boolean);
   return lines.length ? lines.join("\n") : "";
 }
@@ -102,14 +106,15 @@ export function memoryText(p: Profile | null | undefined, name: string, on = tru
   if (!on) return "🧠 حافظه‌ی بلندمدتم فعلاً خاموشه؛ فقط گفتگوی همین چند دقیقه یادمه.";
   const facts = (p?.facts || []).filter(Boolean);
   const about = cut(p?.manual?.about, 600), tone = cut(p?.manual?.tone, 300);
-  if (!p || (!facts.length && !p.nick && !p.style && !about && !tone)) {
+  const ins = insightText(p?.insight);
+  if (!p || (!facts.length && !p.nick && !p.style && !about && !tone && !ins)) {
     return `🧠 هنوز چیز خاصی ازت یادم نیست ${esc(name)} 🙂 بیشتر گپ بزنیم یا بگو «یادت باشه …».`;
   }
   return `🧠 <b>چیزهایی که ازت یادمه:</b>${p.nick ? `\n• صدات می‌کنم: «${esc(cut(p.nick, 30))}»` : ""}${
     about ? `\n• ${esc(about)}` : ""
   }${facts.map((f) => `\n• ${esc(cut(f, 120))}`).join("")}${p.style ? `\n• سبک چتت: ${esc(cut(p.style, 160))}` : ""}${
     tone ? `\n• چطور باهات گپ می‌زنم: ${esc(tone)}` : ""
-  }\n\nبرای پاک کردن همه‌ش بگو «فراموشم کن».`;
+  }${ins ? `\n\n${ins}` : ""}\n\nسیستمت رو با /mysetup ببین و درست کن؛ برای پاک کردن همه‌ش بگو «فراموشم کن».`;
 }
 
 export const FORGOT_TEXT = "🧹 باشه، هر چی ازت یادم بود پاک شد. از اول آشنا می‌شیم 🙂";

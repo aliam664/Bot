@@ -184,7 +184,19 @@ export function phraseRegex(list: string[]): RegExp | null {
   return parts.length ? words(parts) : null;
 }
 
-export type QuickMiss = "long" | "joke" | "problem" | "done" | "no_request" | "no_topic";
+export type QuickMiss = "long" | "joke" | "problem" | "done" | "plan" | "no_request" | "no_topic";
+
+/**
+ * Says what they are about to do themselves, not a request: «میرم یه شات با dlss بگیرم بیام»,
+ * «برم عکس بگیرم», «الان اسکرین می‌گیرم».
+ */
+export const PLAN = new RegExp(
+  [
+    "(?<![\\u0600-\\u06FF])(?:میرم|بزار\\s*برم|بذار\\s*برم)(?![\\u0600-\\u06FF])",
+    "(?:شات|اسکرین|اسکرین\\s*شات|عکس|فیلم|ویدیو|ریپلی|replay|screenshot)\\s*(?:\\S+\\s*){0,3}(?:بگیرم|میگیرم|بگیرم\\s*بیام)",
+  ].join("|"),
+  "iu",
+);
 
 /** «بیا ترافیکو درست کن😂» is a joke, not a request. */
 const JOKE = /[😂🤣😹😆😅]/u;
@@ -196,6 +208,7 @@ export function quickGate(raw: string): QuickMiss | null {
   if (JOKE.test(raw)) return "joke";
   if (PROBLEM.test(t)) return "problem";
   if (DONE.test(t)) return "done";
+  if (PLAN.test(t)) return "plan";
   const get = GET.test(t) || (HOWTO.test(t) && ACTION.test(t)) || (WANT.test(t) && t.length <= WANT_MAX);
   return get ? null : "no_request";
 }
