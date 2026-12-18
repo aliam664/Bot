@@ -35,6 +35,7 @@ const BEFORE = [
   /_uhm_ai_reserve_stream\.sql$/,
 ].map(read);
 const MIGRATION = read(/_uhm_ai_insight_triage\.sql$/);
+const WEEKLY_CLEAN = read(/_uhm_ai_weekly_clean\.sql$/);
 const CHAT = -1005551112222;
 
 const SETUP = `
@@ -116,6 +117,7 @@ Deno.test({
     );
 
     await db.exec(MIGRATION);
+    await db.exec(WEEKLY_CLEAN);
 
     await t.step("stuck deletions older than 47 hours are dropped", async () => {
       assertEquals(await one(db, `select state from uhm_group_cleanup where message_id = 1`), "dead");
@@ -281,6 +283,12 @@ Deno.test({
       const s = await one(db, `select uhm_ai_weekly_stats()`);
       assert(Number(s.msgs) > 40);
       assertEquals(s.unanswered_open, 2);
+      const cleanLines = (await db.query<any>(`select question from uhm_ai_kb_unanswered where cleaned`)).rows
+        .map((r) => r.question);
+      assert(
+        s.top_unanswered.every((u: any) => cleanLines.includes(u.question)),
+        "only cleaned questions in the report",
+      );
     });
 
     await t.step("welcome once, rate limits, recent messages, faq", async () => {

@@ -172,11 +172,12 @@ Deno.test("weekly report: satisfaction, top unanswered, cards, latency", () => {
     top_unanswered: [{ question: "<b>CM</b> باز نمیشه", asks: 3 }],
     photos: 11,
     insight: 22,
-    latency: { n: 50, first: 3.2, p90: 6.1 },
+    latency: { n: 50, first: 3200, p90: 6100 },
   });
   assert(t.includes("۷۵٪"), t);
   assert(t.includes("&lt;b&gt;CM&lt;/b&gt; باز نمیشه (۳ بار)"));
   assert(t.includes("#۱۲ (۷ بار)") && t.includes("⚠️ ۱ کارت"));
+  assert(t.includes("۳٫۲") && t.includes("۶٫۱"), "seconds from milliseconds");
   assert(!health.weeklyText({}).includes("undefined"));
 });
 
