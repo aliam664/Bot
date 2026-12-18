@@ -150,8 +150,12 @@ export function buildThreads(rows: Row[]): Thread[] {
   return [...groups().values()].map((list) => ({ rows: list, ids: list.filter((r) => !r.old).map((r) => r.id) }));
 }
 
-/** A conversation worth a model's time: a question and a real answer by someone else. */
-export function isCandidate(t: Thread): boolean {
+/**
+ * A conversation worth a model's time: a question and a real answer by someone else. With the
+ * group admins known, only SOLVED conversations: an admin answered, or the asker confirmed after
+ * an answer («درست شد», «مرسی», «جواب داد») — an unanswered back-and-forth never becomes a card.
+ */
+export function isCandidate(t: Thread, admins?: Set<string>): boolean {
   if (!t.ids.length) return false;
   const asker = t.rows[0].user;
   const others = t.rows.filter((r) => r.user !== asker);
@@ -159,7 +163,16 @@ export function isCandidate(t: Thread): boolean {
   if (!t.rows.some((r) => r.user === asker && QUESTIONISH.test(r.body))) return false;
   const answer = others.reduce((n, r) => n + (r.kind === "photo" ? 40 : r.body.length), 0);
   const total = t.rows.reduce((n, r) => n + r.body.length, 0);
-  return answer >= 25 && total >= 50;
+  if (answer < 25 || total < 50) return false;
+  return admins instanceof Set ? isSolved(t, admins) : true;
+}
+
+/** An admin (not the asker) answered, or the asker thanked / confirmed after someone's answer. */
+export function isSolved(t: Thread, admins: Set<string>): boolean {
+  const asker = t.rows[0].user;
+  if (t.rows.some((r) => r.user !== asker && r.user !== null && admins.has(String(r.user)))) return true;
+  const firstAnswer = t.rows.findIndex((r) => r.user !== asker);
+  return firstAnswer >= 0 && t.rows.slice(firstAnswer + 1).some((r) => r.user === asker && CONFIRM.test(r.body));
 }
 
 const anon = (s: string) =>
@@ -396,8 +409,10 @@ export async function runKnowledge(force = false): Promise<RunResult> {
   // test accounts and the bot itself never teach (their messages are just marked done)
   const rows = taken.filter((r) => !ignoredUser(r.user, BOT_ID));
   const threads = buildThreads(rows);
-  const candidates = threads.filter(isCandidate);
-  const done = new Set<number>(threads.filter((t) => !isCandidate(t)).flatMap((t) => t.ids));
+  const admins = await groupAdmins(chat);
+  const keep = (t: Thread) => isCandidate(t, admins);
+  const candidates = threads.filter(keep);
+  const done = new Set<number>(threads.filter((t) => !keep(t)).flatMap((t) => t.ids));
   for (const r of taken) if (!r.old && ignoredUser(r.user, BOT_ID)) done.add(r.id);
   const res: RunResult = {
     ran: true,
@@ -411,7 +426,7 @@ export async function runKnowledge(force = false): Promise<RunResult> {
     left: 0,
     rejected: 0,
   };
-  const chunks = candidates.length ? pack(candidates, await groupAdmins(chat)) : [];
+  const chunks = candidates.length ? pack(candidates, admins) : [];
   const budget = Math.max(0, Math.min(KB_CALLS_PER_RUN, Number(claim.calls_left) || 0));
   const deadline = Date.now() + KB_BUDGET_MS;
   let i = 0;

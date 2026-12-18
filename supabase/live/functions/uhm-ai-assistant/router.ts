@@ -29,6 +29,18 @@ import { autoFeedback } from "./auto.ts";
 import { checkLog, isLogFile } from "./log_check.ts";
 import { chatTrigger, runChat } from "./chat.ts";
 import { clip } from "./text.ts";
+import {
+  faq,
+  faqCallback,
+  isFaq,
+  isJoin,
+  isMySetup,
+  isSummaryAsk,
+  mySetup,
+  mySetupCallback,
+  summary,
+  welcome,
+} from "./extras.ts";
 import { recordSticker, stickerOf, stickerTurnText } from "./stickers.ts";
 import {
   isPhotosCommand,
@@ -49,12 +61,28 @@ export async function handleUpdate(u: any): Promise<boolean> {
     await feedbackCallback(q);
     return true;
   }
+  if (q?.data === "ai:pb" && q.message?.chat) {
+    // «📸 جدول عکس‌ها» under the pinned guide: the ranking as a new message (the guide stays)
+    await answerCallback(q);
+    await background(() =>
+      photoBoard({ chat: q.message.chat, from: q.from, message_id: q.message.message_id, is_topic_message: false })
+    );
+    return true;
+  }
   if (typeof q?.data === "string" && q.data.startsWith("ai:ph:")) {
     await photoPageCallback(q); // the photo ranking's pages (anyone)
     return true;
   }
   if (typeof q?.data === "string" && q.data.startsWith("ai:af:")) {
     await autoFeedback(q);
+    return true;
+  }
+  if (typeof q?.data === "string" && q.data.startsWith("ai:my:")) {
+    await mySetupCallback(q); // «🖥 سیستم من» buttons (only the owner)
+    return true;
+  }
+  if (typeof q?.data === "string" && q.data.startsWith("ai:fq:")) {
+    await faqCallback(q); // /faq solutions (anyone)
     return true;
   }
   if (typeof q?.data === "string" && q.data.startsWith("ai:")) {
@@ -70,6 +98,22 @@ export async function handleUpdate(u: any): Promise<boolean> {
   if (isLogFile(m) && (m.chat?.type === "private" || isGroupChat(m.chat)) && !m.from?.is_bot) {
     await background(() => checkLog(m));
     return true;
+  }
+
+  // members' commands (groups and private): «🖥 سیستم من» and the most asked problems
+  if ((m?.chat?.type === "private" || isGroupChat(m?.chat)) && m.from?.id && !m.from.is_bot) {
+    if (isMySetup(m)) {
+      await background(() => mySetup(m));
+      return true;
+    }
+    if (isFaq(m)) {
+      await background(() => faq(m));
+      return true;
+    }
+  }
+  if (isJoin(m)) {
+    await background(() => welcome(m)); // the chain goes on (other services see the join too)
+    return false;
   }
 
   if (m?.chat?.type === "private") {
@@ -88,6 +132,10 @@ export async function handleUpdate(u: any): Promise<boolean> {
   }
   if (isGroupChat(m?.chat) && isPhotosCommand(m)) {
     await background(() => photoBoard(m));
+    return true;
+  }
+  if (isSummaryAsk(m) && !m.from?.is_bot) {
+    await background(() => summary(m)); // «@UHM009_BOT خلاصه بگو»
     return true;
   }
   if (isGroupChat(m?.chat)) {

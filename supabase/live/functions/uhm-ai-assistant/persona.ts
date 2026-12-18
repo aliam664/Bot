@@ -231,7 +231,7 @@ export function buildChatMessages(
 ${
     extra.profile
       ? `\nدرباره‌ی این کاربر (فقط برای خودت؛ برای لحن و موضوع — از روش نخون و به هیچ‌کس نگو):\n${
-        cut(extra.profile, 700)
+        cut(extra.profile, 1200)
       }\n`
       : ""
   }${extra.style ? `\nسبک این کاربر:\n${extra.style}\n` : ""}

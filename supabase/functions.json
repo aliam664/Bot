@@ -13,13 +13,13 @@
   {
     "slug": "uhm-ai-assistant",
     "name": "uhm-ai-assistant",
-    "version": 19,
+    "version": 20,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_19/source/supabase/functions/uhm-ai-assistant/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_a4270338-12ad-4c9d-8611-0870c64890a3_20/source/supabase/functions/uhm-ai-assistant/index.ts",
     "created_at": 1796478204843,
-    "updated_at": 1797382032712
+    "updated_at": 1797622810358
   },
   {
     "slug": "uhm-analytics-gateway",
@@ -57,13 +57,13 @@
   {
     "slug": "uhm-group-fun",
     "name": "uhm-group-fun",
-    "version": 25,
+    "version": 26,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_25/source/supabase/functions/uhm-group-fun/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_26e889ce-7052-4ed9-83c2-ed774439087e_26/source/supabase/functions/uhm-group-fun/index.ts",
     "created_at": 1796225883241,
-    "updated_at": 1797313929073
+    "updated_at": 1797622812095
   },
   {
     "slug": "uhm-idle-cleanup",
@@ -134,12 +134,12 @@
   {
     "slug": "uhm-wordle",
     "name": "uhm-wordle",
-    "version": 11,
+    "version": 12,
     "status": "ACTIVE",
     "verify_jwt": false,
     "import_map": false,
-    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b1099054-feed-4502-8d53-c76e2220fb3e_11/source/supabase/functions/uhm-wordle/index.ts",
+    "entrypoint_path": "file:///tmp/user_fn_ewjvnqlqacljflvjbpbv_b1099054-feed-4502-8d53-c76e2220fb3e_12/source/supabase/functions/uhm-wordle/index.ts",
     "created_at": 1796419944662,
-    "updated_at": 1796755798799
+    "updated_at": 1797622813466
   }
 ]
