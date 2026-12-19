@@ -196,10 +196,13 @@ Deno.test("photo: the score card caption fits Telegram's 1024 characters; admins
   const a = photo.parseJudge(judgeJson([7.2, 6.0, 6.8, 7.0, 7.4, 6.5, 7.0, 6.1, 6.6, 7.3]))!;
   const f = photo.combine([a]);
   const long = { ...a, strengths: ["نور خیلی قشنگ <و> واقعی ".repeat(80)], flaws: ["نویز ".repeat(300)] };
-  const saved = { week_rank: 3, week_photos: 14, all_rank: 9, left: 1, limit: 3 };
+  const saved = { week_rank: 3, week_photos: 14, all_rank: 9, all_photos: 40, left: 1, limit: 3 };
   const card = photo.cardCaption("Reza & Co", f, long, saved);
   assert([...card.replace(/<[^>]+>/g, "")].length <= photo.CAPTION_MAX, String(card.length));
-  assert(card.includes("Reza &amp; Co") && card.includes("رتبه‌ی هفته: ۳ از ۱۴ عکس · رتبه‌ی کل: ۹"), card);
+  assert(
+    card.includes("Reza &amp; Co") && card.includes("رتبه در جدول کل: ۹ از ۴۰ عکس") && !card.includes("هفته"),
+    card,
+  );
   assert(card.includes("🎨 هنر <b>۷٫۲</b>") && card.includes("🎬 حس <b>۷٫۳</b>"), card);
   assert(card.includes("امروز ۱ عکس دیگه"));
   const short = photo.cardCaption("Ali", f, { ...a, strengths: ["ترکیب خوب"] }, {
