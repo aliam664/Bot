@@ -76,19 +76,20 @@ const TOP = {
   limit: 3,
 };
 
-Deno.test("photos: /photos offers the ranks after 10 (week and all time) only when there are more", async () => {
+Deno.test("photos: /photos is the all-time table only and offers the ranks after 10 when there are more", async () => {
   let t = await run({ request: { headers: hook, body: groupMsg("/photos") }, db: { "rpc:uhm_ai_photo_top": TOP } });
   const sent = tgCalls(t, "sendMessage")[0];
-  assertEquals(buttons(sent.reply_markup), [["ai:ph:w:2"], ["ai:ph:a:2"]]);
-  assert(sent.reply_markup.inline_keyboard[0][0].text.includes("رتبه‌های بعدی هفته"));
+  assertEquals(buttons(sent.reply_markup), [["ai:ph:a:2"]]);
+  assert(sent.reply_markup.inline_keyboard[0][0].text.includes("رتبه‌های بعدی"));
+  assert(sent.text.includes("Sara") && !sent.text.includes("Reza") && !sent.text.includes("این هفته"), sent.text);
   t = await run({
     request: { headers: hook, body: groupMsg("/photos") },
-    db: { "rpc:uhm_ai_photo_top": { ...TOP, week_photos: 7, all_photos: 10 } },
+    db: { "rpc:uhm_ai_photo_top": { ...TOP, week_photos: 70, all_photos: 10 } },
   });
   assertEquals(tgCalls(t, "sendMessage")[0].reply_markup, undefined);
 });
 
-Deno.test("photos: «ai:ph:w:2» → page 2 of the week in place, with ◀️ / ▶️, the other list and the summary", async () => {
+Deno.test("photos: an old «ai:ph:w:2» button → page 2 of the all-time table in place, with ◀️ / ▶️ and the summary", async () => {
   const rows = Array.from({ length: 10 }, (_, i) => ({
     rank: 11 + i,
     name: `P${i}`,
@@ -99,20 +100,20 @@ Deno.test("photos: «ai:ph:w:2» → page 2 of the week in place, with ◀️ / 
   const t = await run({
     request: { headers: hook, body: callback("ai:ph:w:2", { from: user(777) }) },
     db: {
-      "rpc:uhm_ai_photo_page": { scope: "week", page: 2, pages: 3, size: 10, total: 24, people: 9, rows },
+      "rpc:uhm_ai_photo_page": { scope: "all", page: 2, pages: 3, size: 10, total: 24, people: 9, rows },
     },
   });
   assertEquals(response(t).handled, true);
-  assertEquals(rpcBodies(t, "photo_page")[0], { p_chat: GROUP, p_scope: "week", p_page: 2, p_size: 10 });
+  assertEquals(rpcBodies(t, "photo_page")[0], { p_chat: GROUP, p_scope: "all", p_page: 2, p_size: 10 });
   const e = tgCalls(t, "editMessageText")[0];
   assertEquals([e.chat_id, e.message_id, e.parse_mode], [GROUP, 4242, "HTML"]);
-  assert(e.text.includes("جدول کامل عکس‌ها — این هفته") && e.text.includes("صفحه‌ی ۲ از ۳"), e.text);
+  assert(e.text.includes("جدول کامل عکس‌ها — همه‌ی دوران") && e.text.includes("صفحه‌ی ۲ از ۳"), e.text);
   assert(e.text.includes("۲۴ عکس از ۹ نفر"), e.text);
   assert(
     e.text.includes("۱۱. P0 — <b>۷۰٫۰</b>") || e.text.includes('۱۱. <a href="https://t.me/c/1234567890/700">P0</a>'),
   );
   assert(e.text.includes('<a href="https://t.me/c/1234567890/801">P1</a>'), "the card when there is one");
-  assertEquals(buttons(e.reply_markup), [["ai:ph:w:1", "ai:ph:n", "ai:ph:w:3"], ["ai:ph:a:1", "ai:ph:s"]]);
+  assertEquals(buttons(e.reply_markup), [["ai:ph:a:1", "ai:ph:n", "ai:ph:a:3"], ["ai:ph:s"]]);
   assertEquals(e.reply_markup.inline_keyboard[0].map((b: any) => b.text), ["◀️ قبلی", "صفحه‌ی ۲ از ۳", "بعدی ▶️"]);
   assertEquals(tgCalls(t, "answerCallbackQuery").length, 1);
   assertEquals(cleanupCalls(t), 0);
@@ -120,11 +121,8 @@ Deno.test("photos: «ai:ph:w:2» → page 2 of the week in place, with ◀️ / 
 
 Deno.test("photos: the last page has no ▶️, the first no ◀️; the label does nothing; 🏠 back to the summary", async () => {
   const last = photos.pageMarkup({ scope: "all", page: 4, pages: 4 });
-  assertEquals(buttons(last), [["ai:ph:a:3", "ai:ph:n"], ["ai:ph:w:1", "ai:ph:s"]]);
-  assertEquals(buttons(photos.pageMarkup({ scope: "week", page: 1, pages: 1 })), [["ai:ph:n"], [
-    "ai:ph:a:1",
-    "ai:ph:s",
-  ]]);
+  assertEquals(buttons(last), [["ai:ph:a:3", "ai:ph:n"], ["ai:ph:s"]]);
+  assertEquals(buttons(photos.pageMarkup({ scope: "week", page: 1, pages: 1 })), [["ai:ph:n"], ["ai:ph:s"]]);
   const noop = await run({ request: { headers: hook, body: callback("ai:ph:n") } });
   assertEquals([rpcBodies(noop, "photo_page").length, tgCalls(noop, "editMessageText").length], [0, 0]);
   assertEquals(tgCalls(noop, "answerCallbackQuery").length, 1);
@@ -134,8 +132,8 @@ Deno.test("photos: the last page has no ▶️, the first no ◀️; the label d
   });
   assertEquals(rpcBodies(back, "photo_top")[0], { p_chat: GROUP, p_user: 502 });
   const e = tgCalls(back, "editMessageText")[0];
-  assert(e.text.includes("برترین عکس‌های گروه"), e.text);
-  assertEquals(buttons(e.reply_markup), [["ai:ph:w:2"], ["ai:ph:a:2"]]);
+  assert(e.text.includes("برترین عکس‌های گروه — همه‌ی دوران"), e.text);
+  assertEquals(buttons(e.reply_markup), [["ai:ph:a:2"]]);
 });
 
 // ─── the one-time re-score ───────────────────────────────────────────────────────────
@@ -164,7 +162,7 @@ Deno.test("re-score: two judges, the new score saved, the card and the analysis 
   const cap = tgCalls(t, "editMessageCaption")[0];
   assertEquals([cap.chat_id, cap.message_id], [GROUP, 641]);
   assert(cap.caption.includes("♻️ نمره‌ی بازبینی‌شده (قبلاً ۸۰٫۱)") && cap.caption.includes("نمره‌ی عکس Reza"));
-  assert(!cap.caption.includes("رتبه‌ی هفته"), "ranks move during the re-score: /photos has them");
+  assert(!cap.caption.includes("🏆 رتبه"), "ranks move during the re-score: /photos has them");
   const d = tgCalls(t, "editMessageText")[0];
   assertEquals([d.chat_id, d.message_id], [GROUP, 643]);
   assert(d.text.includes("تحلیل داورها") && d.text.includes("نمره‌ی قبلی ۸۰٫۱ بود"), d.text);

@@ -522,7 +522,7 @@ Deno.test("photo: tag + «نمره بده» → two judges averaged, the code su
   // the score card: the photo again + the scores, a reply to the member's photo
   const card = tgCalls(t, "sendPhoto")[0];
   assertEquals([card.chat_id, card.photo, card.reply_parameters.message_id], [GROUP, "BIG", update.message.message_id]);
-  assert(card.caption.includes("از ۱۰۰") && card.caption.includes("رتبه‌ی هفته: ۲ از ۷ عکس"), card.caption);
+  assert(card.caption.includes("از ۱۰۰") && card.caption.includes("رتبه در جدول کل: ۴ از ۲۰ عکس"), card.caption);
   assert(card.caption.includes("🎨 هنر") && card.caption.includes("امروز ۲ عکس دیگه"), card.caption);
   assert([...card.caption.replace(/<[^>]+>/g, "")].length <= 1024);
   // the full analysis answers the card
@@ -677,7 +677,12 @@ Deno.test("photo: /photos shows the weekly and all-time top 10 with links and my
         ],
         week_photos: 12,
         week_people: 5,
-        all: [{ rank: 1, name: "Sara", message_id: 100, total: 88.8 }],
+        all: [
+          { rank: 1, name: "Reza", message_id: 640, card_id: 641, total: 81.3 },
+          { rank: 2, name: "Ali", message_id: 650, total: 74 },
+          { rank: 3, name: "Reza", message_id: 655, card_id: 656, total: 73 },
+        ],
+        all_photos: 31,
         limit: 3,
         mine: {
           count: 3,
@@ -695,8 +700,9 @@ Deno.test("photo: /photos shows the weekly and all-time top 10 with links and my
   assert(text.includes('🥇 <a href="https://t.me/c/1234567890/641">Reza</a> — <b>۸۱٫۳</b>'), text);
   assert(text.includes('🥉 <a href="https://t.me/c/1234567890/656">Reza</a>'), "every photo is a row");
   assert(text.includes('🥈 <a href="https://t.me/c/1234567890/650">Ali</a>'), "no card → the original");
-  assert(text.includes("۱۲ عکس از ۵ نفر") && text.includes("🌟 <b>همه‌ی دوران</b>") && text.includes("Sara"));
-  assert(text.includes("بهترین رتبه‌ی هفته ۲ از ۱۲") && text.includes("امروز ۲ از ۳ عکس"), text);
+  assert(text.includes("همه‌ی دوران</b> — ۳۱ عکس"), text);
+  assert(!text.includes("این هفته") && !text.includes("Sara"), "the table is all-time only, never weekly");
+  assert(text.includes("بهترین رتبه ۵ از ۳۱") && text.includes("امروز ۲ از ۳ عکس"), text);
   assert(text.includes("روزی ۳ عکس"));
   assertEquals(rpcBodies(t, "photo_top")[0], { p_chat: GROUP, p_user: 501 });
 });

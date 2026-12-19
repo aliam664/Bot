@@ -20,10 +20,11 @@
 //      The bot keeps its own copy: the bytes go to the private bucket «uhm-ai-photos» and the
 //      score is posted as a card WITH the photo (+ the full analysis as a reply), never
 //      deleted — so the photo stays visible even when the member deletes the original.
-//   6. ranking: /photos or «🏆 برترین عکس‌ها» — weekly top 10 and all-time top 10 photos (every
-//      photo is a row; links open the bot's card), "my photos"; ties: art → quality → realism
-//      → focus. Friday night three different members (their best photo of the week) get
-//      +10 / +6 / +3 league points (job.ts → runPhotoWeek).
+//   6. ranking: /photos or «🏆 برترین عکس‌ها» — ONE all-time table (top 10 + every rank page by
+//      page; every photo is a row; links open the bot's card), "my photos"; ties: art → quality
+//      → realism → focus. The table is never weekly (the group asked for it). Separately, Friday
+//      night three different members (their best photo of the week) get +10 / +6 / +3 league
+//      points (job.ts → runPhotoWeek).
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
@@ -405,11 +406,10 @@ export interface Saved {
   extra?: boolean;
 }
 
+/** The photo's place in the all-time table (the table is never weekly). */
 const rankLine = (saved: Saved | null) =>
-  saved?.week_rank
-    ? `🏆 رتبه‌ی هفته: ${faNum(saved.week_rank)} از ${faNum(saved.week_photos || saved.week_rank)} عکس${
-      saved.all_rank ? ` · رتبه‌ی کل: ${faNum(saved.all_rank)}` : ""
-    }\n`
+  saved?.all_rank
+    ? `🏆 رتبه در جدول کل: ${faNum(saved.all_rank)} از ${faNum(saved.all_photos || saved.all_rank)} عکس\n`
     : "";
 
 const roomLine = (saved: Saved | null) =>
@@ -817,7 +817,7 @@ export function boardText(chat: number, v: any): string {
       fmtPoints(x.total)
     }</b>`;
   };
-  const week: any[] = v?.week || [], all: any[] = v?.all || [];
+  const all: any[] = v?.all || [];
   const mine = v?.mine;
   const limit = Number(v?.limit || mine?.limit) || 3;
   const bestLink = mine?.best ? entryLink(chat, mine.best) : null;
@@ -829,20 +829,13 @@ export function boardText(chat: number, v: any): string {
     : `\n\n👤 <b>عکس‌های تو:</b> ${faNum(mine.count)} عکس · بهترین ${
       bestLink ? `<a href="${bestLink}">${best}</a>` : best
     }${
-      mine.week_rank
-        ? ` · بهترین رتبه‌ی هفته ${faNum(mine.week_rank)} از ${faNum(mine.week_photos || mine.week_rank)}`
-        : ""
-    }${mine.all_rank ? ` · رتبه‌ی کل ${faNum(mine.all_rank)}` : ""}\n📸 امروز ${faNum(Number(mine.today) || 0)} از ${
-      faNum(limit)
-    } عکس`;
-  const weekHead = v?.week_photos ? ` — ${faNum(v.week_photos)} عکس از ${faNum(v.week_people || 1)} نفر` : "";
-  return `🏆 <b>برترین عکس‌های گروه</b>\n━━━━━━━━━━━━━━\n` +
-    `📅 <b>این هفته</b> (شنبه تا جمعه)${weekHead}:\n${
-      week.length ? week.map(row).join("\n") : "هنوز عکسی ثبت نشده."
-    }\n\n` +
-    `🌟 <b>همه‌ی دوران</b>:\n${all.length ? all.map(row).join("\n") : "—"}` + mineLine +
+      mine.all_rank ? ` · بهترین رتبه ${faNum(mine.all_rank)}${v?.all_photos ? ` از ${faNum(v.all_photos)}` : ""}` : ""
+    }\n📸 امروز ${faNum(Number(mine.today) || 0)} از ${faNum(limit)} عکس`;
+  const head = v?.all_photos ? ` — ${faNum(v.all_photos)} عکس` : "";
+  return `🏆 <b>برترین عکس‌های گروه — همه‌ی دوران</b>${head}\n━━━━━━━━━━━━━━\n` +
+    `${all.length ? all.map(row).join("\n") : "هنوز عکسی ثبت نشده."}` + mineLine +
     `\n\n📸 شرکت: عکست رو با تگ @${BOT_USERNAME} و «نمره بده» بفرست (روزی ${faNum(limit)} عکس). ` +
-    `روی هر اسم بزنی خود عکس باز می‌شه. جمعه شب سه نفر اول هفته (بهترین عکس هر نفر) +۱۰، +۶ و +۳ امتیاز لیگ می‌گیرن.`;
+    `روی هر اسم بزنی خود عکس باز می‌شه. جمعه شب هم بهترین عکس‌های همون هفته +۱۰، +۶ و +۳ امتیاز لیگ می‌گیرن.`;
 }
 
 export async function photoBoard(m: any) {
@@ -868,21 +861,16 @@ export async function photoBoard(m: any) {
 // ─── the whole ranking, page by page («◀️ قبلی · صفحه‌ی X از Y · بعدی ▶️») ─────────────
 /** Rows per page of the full ranking (the summary shows the first 10). */
 export const PAGE_SIZE = 10;
-type Scope = "week" | "all";
-const SCOPE_FA: Record<Scope, string> = { week: "این هفته", all: "همه‌ی دوران" };
 const btn = (text: string, data: string) => ({ text, callback_data: data });
-const pageData = (scope: Scope, page: number) => `ai:ph:${scope === "all" ? "a" : "w"}:${page}`;
+/** Always the all-time table («ai:ph:a:N»); old «ai:ph:w:N» buttons open it too. */
+const pageData = (page: number) => `ai:ph:a:${page}`;
 
-/** The summary's buttons: the ranks after 10 (only when there are more than 10 photos). */
+/** The summary's button: the ranks after 10 (only when there are more than 10 photos). */
 export function boardMarkup(v: any): { inline_keyboard: any[][] } | null {
-  const row: any[] = [];
-  if (Number(v?.week_photos) > PAGE_SIZE) row.push(btn("📅 رتبه‌های بعدی هفته ▶️", pageData("week", 2)));
-  if (Number(v?.all_photos) > PAGE_SIZE) row.push(btn("🌟 رتبه‌های بعدی کل ▶️", pageData("all", 2)));
-  return row.length ? { inline_keyboard: row.map((b) => [b]) } : null;
+  return Number(v?.all_photos) > PAGE_SIZE ? { inline_keyboard: [[btn("🌟 رتبه‌های بعدی ▶️", pageData(2))]] } : null;
 }
 
 export function pageText(chat: number, v: any): string {
-  const scope: Scope = v?.scope === "all" ? "all" : "week";
   const rows: any[] = v?.rows || [];
   const lines = rows.map((x) => {
     const link = entryLink(chat, x);
@@ -891,7 +879,7 @@ export function pageText(chat: number, v: any): string {
       fmtPoints(x.total)
     }</b>`;
   });
-  const head = `🏆 <b>جدول کامل عکس‌ها — ${SCOPE_FA[scope]}</b>${scope === "week" ? " (شنبه تا جمعه)" : ""}\n` +
+  const head = `🏆 <b>جدول کامل عکس‌ها — همه‌ی دوران</b>\n` +
     `━━━━━━━━━━━━━━\n📄 صفحه‌ی ${faNum(Number(v?.page) || 1)} از ${faNum(Number(v?.pages) || 1)} · ${
       faNum(Number(v?.total) || 0)
     } عکس از ${faNum(Number(v?.people) || 0)} نفر\n\n`;
@@ -900,22 +888,15 @@ export function pageText(chat: number, v: any): string {
 }
 
 export function pageMarkup(v: any): { inline_keyboard: any[][] } {
-  const scope: Scope = v?.scope === "all" ? "all" : "week";
   const page = Number(v?.page) || 1, pages = Number(v?.pages) || 1;
   const nav: any[] = [];
-  if (page > 1) nav.push(btn("◀️ قبلی", pageData(scope, page - 1)));
+  if (page > 1) nav.push(btn("◀️ قبلی", pageData(page - 1)));
   nav.push(btn(`صفحه‌ی ${faNum(page)} از ${faNum(pages)}`, "ai:ph:n"));
-  if (page < pages) nav.push(btn("بعدی ▶️", pageData(scope, page + 1)));
-  const other: Scope = scope === "all" ? "week" : "all";
-  return {
-    inline_keyboard: [
-      nav,
-      [btn(other === "all" ? "🌟 همه‌ی دوران" : "📅 این هفته", pageData(other, 1)), btn("🏠 خلاصه", "ai:ph:s")],
-    ],
-  };
+  if (page < pages) nav.push(btn("بعدی ▶️", pageData(page + 1)));
+  return { inline_keyboard: [nav, [btn("🏠 خلاصه", "ai:ph:s")]] };
 }
 
-/** «ai:ph:w:2» / «ai:ph:a:1» a page, «ai:ph:s» back to the summary, «ai:ph:n» the page label. Anyone may page. */
+/** «ai:ph:a:2» a page of the all-time table (old «ai:ph:w:2» buttons too), «ai:ph:s» back to the summary, «ai:ph:n» the page label. Anyone may page. */
 export async function photoPageCallback(q: any) {
   const chat = Number(q?.message?.chat?.id);
   const message = Number(q?.message?.message_id);
@@ -930,7 +911,7 @@ export async function photoPageCallback(q: any) {
   } else {
     const v = await rpc("photo_page", {
       p_chat: chat,
-      p_scope: kind === "a" ? "all" : "week",
+      p_scope: "all",
       p_page: Math.max(1, Math.min(Number(n) || 1, 1000)),
       p_size: PAGE_SIZE,
     }).catch(() => null);
