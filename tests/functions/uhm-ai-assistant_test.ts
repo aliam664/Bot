@@ -159,8 +159,8 @@ Deno.test("chatter, other users' replies and private users are not claimed", asy
     assertEquals(handled(t), false);
     assertEquals(fetches(t).length, 0);
   }
-  // A reply to a bot message that is not the assistant's (a game message; chat_push → null)
-  // without a question keeps going down the chain: only the chat check touched the database.
+  // A reply to any bot message is offered as a chat turn (p_any_bot); when chat is off
+  // (chat_push → null) it keeps going down the chain: only the chat check touched the database.
   const game = await run({ request: { headers: hook, body: question("خخخ عالی بود") } });
   assertEquals(handled(game), false);
   assertEquals(fetches(game).map((e) => new URL(e.url).pathname), ["/rest/v1/rpc/uhm_ai_chat_push"]);
@@ -171,6 +171,7 @@ Deno.test("chatter, other users' replies and private users are not claimed", asy
     p_text: "خخخ عالی بود",
     p_reply_to: rpcBodies(game, "chat_push")[0].p_reply_to,
     p_mentioned: false,
+    p_any_bot: true,
   });
   const intro = await run({ request: { headers: hook, body: groupMsg("@UHM009_BOT") } });
   assert(tgCalls(intro, "sendMessage")[0].text.includes("دستیار راهنمای ربات"));
@@ -453,6 +454,7 @@ Deno.test("cron: tags the waiting users once a slot is free", async () => {
     messages: 2,
     knowledge: false,
     embeddings: false,
+    bank_embeddings: false,
     drafts: false,
     photo_week: false,
     rescore: false,

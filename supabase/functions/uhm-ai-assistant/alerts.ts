@@ -128,7 +128,7 @@ export interface Failed {
 }
 
 /** No model could answer a member (the member already heard FAIL / BUSY). */
-export function aiFailed(part: string, res: Failed, m: any, told = true): Promise<boolean> {
+export function aiFailed(part: string, res: Failed, m: any, told = true, impact?: string): Promise<boolean> {
   const error = res.exhausted
     ? "سهمیه‌ی همه‌ی کلیدهای هوش مصنوعی تموم شده"
     : res.untried
@@ -140,7 +140,8 @@ export function aiFailed(part: string, res: Failed, m: any, told = true): Promis
     ...(res.errors?.length ? { detail: res.errors.join(" | ") } : {}),
     message: m,
     told,
-    impact: res.exhausted ? "ظرفیت امروز کلیدهای هوش مصنوعی پر شده؛ ربات تا برگشتن ظرفیت جواب نمی‌ده." : NO_ANSWER,
+    impact: impact ||
+      (res.exhausted ? "ظرفیت امروز کلیدهای هوش مصنوعی پر شده؛ ربات تا برگشتن ظرفیت جواب نمی‌ده." : NO_ANSWER),
     cooldownMin: res.exhausted ? 60 : 10,
   });
 }
