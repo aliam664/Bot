@@ -3,6 +3,7 @@
 //
 //   POST (webhook chain, x-telegram-bot-api-secret-token) → handleUpdate → { handled }
 //   POST (pg_cron, x-uhm-job-secret)                      → runJob → stats JSON
+import { reportError } from "../_shared/alert.ts";
 import { BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
 import {
   errorResponse,
@@ -22,11 +23,17 @@ Deno.serve(async (req) => {
   const isJob = req.headers.get(JOB_HEADER) === JOB_SECRET;
   if (!isJob && req.headers.get(WEBHOOK_HEADER) !== WEBHOOK_SECRET) return unauthorized();
 
+  let update: unknown;
   try {
     if (isJob) return Response.json(await runJob());
-    return Response.json(await handleUpdate(await req.json()));
+    update = await req.json();
+    return Response.json(await handleUpdate(update));
   } catch (e) {
     console.error("chain service failed", String(e));
+    await reportError("uhm-wordchain-service", isJob ? "job" : "webhook", e, {
+      update,
+      ...(isJob ? { impact: "زمان‌بندی زنجیره‌ی کلمات (نوبت‌ها و پایان بازی) انجام نشد." } : {}),
+    });
     return errorResponse();
   }
 });

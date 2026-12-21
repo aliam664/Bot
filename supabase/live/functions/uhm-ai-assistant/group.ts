@@ -2,6 +2,7 @@
 // or any message that tags @UHM009_BOT — also a photo with such a caption (the picture is
 // described by a vision model first, see vision.ts). Flow: answer cache → daily limits →
 // key pool → (all keys resting) wait list + "I'll tag you when I'm back".
+import { aiFailed } from "./alerts.ts";
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
@@ -319,7 +320,9 @@ export async function answerGroup(m: any, question: string, o: AnswerOptions = {
   if (found?.sure) return deliver(m, `💡 ${found.sure.solution}`, [found.sure], "kb_direct");
   if (!res.exhausted) {
     await rpc("note", { p_what: "fail" }).catch(() => null);
-    return say(m, "⚠️ الان نتونستم جواب بدم؛ چند دقیقه دیگه دوباره بپرس.");
+    await say(m, "⚠️ الان نتونستم جواب بدم؛ چند دقیقه دیگه دوباره بپرس.");
+    await aiFailed("question", res, m);
+    return;
   }
   await rpc("note", { p_what: "busy" }).catch(() => null);
   await rpc("wait_add", {

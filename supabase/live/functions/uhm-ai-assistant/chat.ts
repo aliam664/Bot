@@ -36,6 +36,8 @@
 //            admins marked so) — never under technical help, moderation or a sad message.
 //            A sticker sent as a reply to the bot is a chat turn too («[استیکر 😂: …]»).
 //   reply    the message the member replied to goes into the prompt («پیامی که … ریپلای کرده»)
+import { alertAdmins } from "../_shared/alert.ts";
+import { aiFailed } from "./alerts.ts";
 import { hasSetup, setupLine } from "./insight.ts";
 import { noteUnanswered } from "./unanswered.ts";
 import { BOT_USERNAME } from "../_shared/bot.ts";
@@ -63,7 +65,7 @@ import {
 } from "./persona.ts";
 import { complete, type CompleteOptions } from "./pool.ts";
 import { liveMode, LiveReply } from "./live.ts";
-import { faNum } from "./text.ts";
+import { clip, faNum } from "./text.ts";
 import { isPre, runPost, runPre, tehranStamp } from "./actions.ts";
 import {
   FORGOT_TEXT,
@@ -434,7 +436,9 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     await shown();
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: res.exhausted ? "chat_busy" : "chat_fail" }).catch(() => null);
-    return say(res.exhausted ? BUSY_TEXT : FAIL_TEXT);
+    await say(res.exhausted ? BUSY_TEXT : FAIL_TEXT);
+    await aiFailed("chat", res, m);
+    return;
   }
   const timing = () =>
     rpc("latency_add", {
@@ -456,7 +460,16 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     await shown();
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: "chat_fail" }).catch(() => null);
-    return say(FAIL_TEXT);
+    await say(FAIL_TEXT);
+    await alertAdmins("uhm-ai-assistant", {
+      part: "chat",
+      error: "جواب هوش مصنوعی قابل استفاده نبود (خالی یا خراب)",
+      detail: `${res.provider} · ${res.model}: ${clip(res.text.replace(/\s+/g, " "), 160)}`,
+      message: m,
+      told: true,
+      cooldownMin: 30,
+    });
+    return;
   }
 
   // Behaviour: only what is aimed at the bot (the label says so); the reply is not sent then.

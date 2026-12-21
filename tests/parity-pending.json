@@ -1,13 +1,1 @@
-[
-  "uhm-admin-dashboard",
-  "uhm-analytics-gateway",
-  "uhm-dooz-gateway",
-  "uhm-group-cleanup",
-  "uhm-group-fun",
-  "uhm-idle-cleanup",
-  "uhm-notification-worker",
-  "uhm-rank-tags",
-  "uhm-telegram-booking",
-  "uhm-wordchain-service",
-  "uhm-wordle"
-]
+[]

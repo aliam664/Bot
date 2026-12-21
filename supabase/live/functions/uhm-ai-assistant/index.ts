@@ -5,6 +5,8 @@
 //     key status, how-to-get-a-key guides, daily limits
 //   • cron: tags waiting users when answering is possible again, learns the knowledge base
 //   • cron {"auto":true} (every 10 s when due): automatic answers in the knowledge-base group
+//   • cron {"watch":true} (every minute): the admin alerts' watch (alerts.ts, _shared/alert.ts)
+//   • any failure → a private message to the bot admins (_shared/alert.ts)
 // Called by uhm-group-fun with the Telegram update; answers {handled: boolean}.
 import { BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
 import {
@@ -15,6 +17,8 @@ import {
   unauthorized,
   WEBHOOK_HEADER,
 } from "../_shared/http.ts";
+import { reportError } from "../_shared/alert.ts";
+import { runWatch } from "./alerts.ts";
 import { runAutoJob, runJob, runTrialJob } from "./job.ts";
 import { handleUpdate } from "./router.ts";
 
@@ -25,11 +29,16 @@ Deno.serve(async (req) => {
   if (JOB_SECRET && req.headers.get(JOB_HEADER) === JOB_SECRET) {
     const body = await req.json().catch(() => null);
     try {
+      if (body?.watch === true) return Response.json(await runWatch());
       if (body?.auto === true) return Response.json(await runAutoJob());
       if (body?.trial === true) return Response.json(await runTrialJob(body));
       return Response.json(await runJob());
     } catch (e) {
       console.error("ai job failure", String(e));
+      const part = body?.watch ? "watch" : body?.auto ? "auto answers job" : body?.trial ? "trial job" : "job";
+      await reportError("uhm-ai-assistant", part, e, {
+        impact: "کارهای زمان‌بندی‌شده‌ی دستیار (جواب خودکار، یادآوری، عکس هفته …) این دور انجام نشد.",
+      });
       return jobError();
     }
   }
@@ -41,5 +50,12 @@ Deno.serve(async (req) => {
   } catch (_) {
     return Response.json({ handled: false }, { status: 400 });
   }
-  return Response.json({ handled: await handleUpdate(update) });
+  try {
+    return Response.json({ handled: await handleUpdate(update) });
+  } catch (e) {
+    // uhm-group-fun reads a 500 as "not handled" (the chain goes on) and knows the admins were told
+    console.error("ai webhook failure", String(e));
+    await reportError("uhm-ai-assistant", "webhook", e, { update });
+    return Response.json({ handled: false }, { status: 500 });
+  }
 });

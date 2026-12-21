@@ -7,6 +7,7 @@
 //
 // Only the bot's admins (TELEGRAM_ADMIN_IDS) get in: the Mini App's initData must carry a valid
 // Telegram signature (HMAC with the bot token) and be at most 24 hours old.
+import { reportError } from "../_shared/alert.ts";
 import { ADMIN_IDS, BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL } from "../_shared/env.ts";
 import { JOB_HEADER } from "../_shared/http.ts";
 import { verifyInitData } from "./auth.ts";
@@ -39,6 +40,7 @@ export async function serve(req: Request): Promise<Response> {
       return json(await runJob());
     } catch (e) {
       console.error("panel job failed", String(e));
+      await reportError("uhm-panel", "job", e, { impact: "هشدارهای پنل و کارهای زمان‌بندی‌شده‌ی آن انجام نشد." });
       return json({ error: "job" }, 500);
     }
   }
@@ -65,6 +67,9 @@ export async function serve(req: Request): Promise<Response> {
   } catch (e) {
     if (e instanceof PanelError) return json({ error: e.code }, e.status);
     console.error("panel op failed", body.op, String(e));
+    await reportError("uhm-panel", `op ${String(body.op).slice(0, 30)}`, e, {
+      impact: "کاری که ادمین تو پنل مینی‌اپ خواست انجام نشد.",
+    });
     return json({ error: "server" }, 500);
   }
 }

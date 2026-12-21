@@ -20,6 +20,8 @@
 // Group questions are answered in the background (EdgeRuntime.waitUntil) so the chain
 // is not held up by the AI provider.
 import { isGroupChat } from "../_shared/chat.ts";
+import { alertAdmins } from "../_shared/alert.ts";
+import { alertCallback } from "./alerts.ts";
 import { answerCallback, rpc } from "./clients.ts";
 import { handleAdminMessage, handleCallback } from "./admin.ts";
 import { answerGroup, answerPhoto, groupTrigger } from "./group.ts";
@@ -64,9 +66,8 @@ export async function handleUpdate(u: any): Promise<boolean> {
   if (q?.data === "ai:pb" && q.message?.chat) {
     // «📸 جدول عکس‌ها» under the pinned guide: the ranking as a new message (the guide stays)
     await answerCallback(q);
-    await background(() =>
-      photoBoard({ chat: q.message.chat, from: q.from, message_id: q.message.message_id, is_topic_message: false })
-    );
+    const pm = { chat: q.message.chat, from: q.from, message_id: q.message.message_id, is_topic_message: false };
+    await background(() => photoBoard(pm), { part: "photo board", m: pm, tell: true });
     return true;
   }
   if (typeof q?.data === "string" && q.data.startsWith("ai:ph:")) {
@@ -85,34 +86,39 @@ export async function handleUpdate(u: any): Promise<boolean> {
     await faqCallback(q); // /faq solutions (anyone)
     return true;
   }
+  if (typeof q?.data === "string" && q.data.startsWith("ai:al:")) {
+    await alertCallback(q); // «🔕» under an admin alert
+    return true;
+  }
   if (typeof q?.data === "string" && q.data.startsWith("ai:")) {
     try {
       await handleCallback(q);
     } catch (e) {
       console.error("ai callback failure", String(e));
       await answerCallback(q, "خطا؛ دوباره امتحان کن.");
+      await alertAdmins("uhm-ai-assistant", { part: "admin button", error: e, update: u, told: true });
     }
     return true;
   }
 
   if (isLogFile(m) && (m.chat?.type === "private" || isGroupChat(m.chat)) && !m.from?.is_bot) {
-    await background(() => checkLog(m));
+    await background(() => checkLog(m), { part: "log check", m, tell: true });
     return true;
   }
 
   // members' commands (groups and private): «🖥 سیستم من» and the most asked problems
   if ((m?.chat?.type === "private" || isGroupChat(m?.chat)) && m.from?.id && !m.from.is_bot) {
     if (isMySetup(m)) {
-      await background(() => mySetup(m));
+      await background(() => mySetup(m), { part: "my setup", m, tell: true });
       return true;
     }
     if (isFaq(m)) {
-      await background(() => faq(m));
+      await background(() => faq(m), { part: "faq", m, tell: true });
       return true;
     }
   }
   if (isJoin(m)) {
-    await background(() => welcome(m)); // the chain goes on (other services see the join too)
+    await background(() => welcome(m), { part: "welcome", m }); // the chain goes on (other services see the join too)
     return false;
   }
 
@@ -122,31 +128,32 @@ export async function handleUpdate(u: any): Promise<boolean> {
     } catch (e) {
       // The message was already claimed (it may hold a key): never let it travel on.
       console.error("ai admin failure", String(e));
+      await alertAdmins("uhm-ai-assistant", { part: "private message", error: e, message: m });
       return true;
     }
   }
 
   if (isGroupChat(m?.chat) && isLearn(m)) {
-    await background(() => learnInGroup(m));
+    await background(() => learnInGroup(m), { part: "learn", m, tell: true });
     return true;
   }
   if (isGroupChat(m?.chat) && isPhotosCommand(m)) {
-    await background(() => photoBoard(m));
+    await background(() => photoBoard(m), { part: "photo board", m, tell: true });
     return true;
   }
   if (isSummaryAsk(m) && !m.from?.is_bot) {
-    await background(() => summary(m)); // «@UHM009_BOT خلاصه بگو»
+    await background(() => summary(m), { part: "summary", m, tell: true }); // «@UHM009_BOT خلاصه بگو»
     return true;
   }
   if (isGroupChat(m?.chat)) {
     const st = scoreTrigger(m);
     if (st) {
-      await background(() => scorePhoto(m, st));
+      await background(() => scorePhoto(m, st), { part: "photo score", m, tell: true });
       return true;
     }
     const rt = scoreReplyTrigger(m);
     if (rt) {
-      await background(() => scorePhoto(rt.msg, rt.trigger));
+      await background(() => scorePhoto(rt.msg, rt.trigger), { part: "photo score", m, tell: true });
       return true;
     }
     const sticker = m.from?.is_bot ? null : stickerOf(m);
@@ -156,7 +163,7 @@ export async function handleUpdate(u: any): Promise<boolean> {
       const info = await recordSticker(m, sticker);
       ct.text = stickerTurnText(sticker.emoji, info);
     } else if (sticker) {
-      await background(() => recordSticker(m, sticker));
+      await background(() => recordSticker(m, sticker), { part: "sticker record", m });
       return false;
     }
     if (ct) {
@@ -170,13 +177,17 @@ export async function handleUpdate(u: any): Promise<boolean> {
       }).catch(() => null);
       if (push?.ignored) return true; // 30 s without answers (moderation)
       if (push?.id) {
-        await background(() => runChat(m, ct, Number(push.id)));
+        await background(() => runChat(m, ct, Number(push.id)), { part: "chat", m, tell: true });
         return true;
       }
     }
     const t = groupTrigger(m);
     if (!t) return false;
-    await background(() => (t.photo ? answerPhoto(m, t.question, t.photo) : answerGroup(m, t.question)));
+    await background(() => (t.photo ? answerPhoto(m, t.question, t.photo) : answerGroup(m, t.question)), {
+      part: t.photo ? "photo question" : "question",
+      m,
+      tell: true,
+    });
     return true;
   }
   return false;

@@ -8,6 +8,7 @@
 //   /faq       the 10 most used knowledge cards as buttons; a button shows that solution
 //   /mysetup   «🖥 سیستم من»: shows / sets / clears the member's setup (insight.ts); 👥 the
 //              members with the same graphics card
+import { aiFailed } from "./alerts.ts";
 import { BOT_USERNAME, commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
@@ -119,6 +120,7 @@ export async function summary(m: any) {
   ], { maxTokens: 500, budgetMs: 20_000, callTimeoutMs: 12_000, attempts: 3, temperature: 0.4, tier: "chat" });
   if (!r.ok) {
     await send(m, reply(m, "📝 الان ذهنم شلوغه؛ یه دقیقه دیگه دوباره بگو 🙏"), 5);
+    await aiFailed("summary", r, m);
     return;
   }
   await send(m, reply(m, `📝 <b>خلاصه‌ی دو ساعت اخیر:</b>\n\n${esc(clip(r.text.trim(), 1800))}`), ANSWER_KEEP_MIN);
