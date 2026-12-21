@@ -11,6 +11,7 @@ import { BOT_USERNAME, commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { ADMIN_IDS, BOT_ID } from "../_shared/env.ts";
 import { forwardUpdate } from "../_shared/http.ts";
+import { reportDownstream, ReportedError } from "../_shared/alert.ts";
 import { isLogFile } from "../_shared/log_file.ts";
 import { enqueueCleanup, syncMember, tg } from "./clients.ts";
 import { ensureCommands } from "./commands.ts";
@@ -72,17 +73,23 @@ const onlyRecorded = (m: any) =>
 export async function forward(update: unknown) {
   const r = await forwardUpdate(NEXT, update);
   const t = await r.text();
-  if (!r.ok || t === "Error") throw Error("dooz gateway failed");
+  // its own 500 ("Error"): uhm-dooz-gateway already told the admins; anything else it could not
+  if (r.status === 500 || t === "Error") throw new ReportedError("dooz gateway failed");
+  if (!r.ok) throw Error(`dooz gateway failed (${r.status})`);
 }
 
 /** Hands the update to uhm-ai-assistant; true when it took it. Failures mean "not handled". */
 async function askAssistant(u: unknown): Promise<boolean> {
   try {
     const r = await forwardUpdate(AI, u);
-    if (!r.ok) throw Error(`status ${r.status}`);
+    if (!r.ok) {
+      await reportDownstream("uhm-group-fun", AI, { status: r.status }, { update: u });
+      throw new ReportedError(`status ${r.status}`);
+    }
     return (await r.json())?.handled === true;
   } catch (e) {
     console.error("ai assistant forwarding failed", String(e));
+    await reportDownstream("uhm-group-fun", AI, { error: e }, { update: u }); // quiet for ReportedError
     return false;
   }
 }
@@ -111,7 +118,7 @@ export async function handleUpdate(u: any) {
   // ── 0. AI assistant admin panel ──────────────────────────────────────────
   if (q?.data?.startsWith("ai:")) {
     if (await askAssistant(u)) return;
-    throw Error("ai assistant unavailable");
+    throw new ReportedError("ai assistant unavailable"); // askAssistant told the admins
   }
   if (isAdminPrivate(m) && (typeof m.text === "string" || m.photo || m.document || m.sticker)) {
     if (await askAssistant(u)) return;
@@ -148,11 +155,17 @@ export async function handleUpdate(u: any) {
     const toDashboard = async (): Promise<boolean> => {
       try {
         const dr = await forwardUpdate(DASHBOARD, u);
-        if (!dr.ok) throw Error("dashboard unavailable");
+        if (!dr.ok) {
+          await reportDownstream("uhm-group-fun", DASHBOARD, { status: dr.status }, { update: u });
+          throw new ReportedError("dashboard unavailable");
+        }
         return (await dr.json()).handled === true;
       } catch (e) {
         console.error("dashboard forwarding failed", String(e));
-        if (dashboardOnly) throw e;
+        if (!(e instanceof ReportedError)) {
+          await reportDownstream("uhm-group-fun", DASHBOARD, { error: e }, { update: u });
+        }
+        if (dashboardOnly) throw new ReportedError(String((e as Error)?.message || e));
         return false;
       }
     };

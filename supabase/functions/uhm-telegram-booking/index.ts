@@ -5,6 +5,7 @@
 //
 // Webhook errors are answered with HTTP 200 (so Telegram does not retry) after telling
 // the user what went wrong; job errors return 500.
+import { reportError } from "../_shared/alert.ts";
 import { ADMIN_IDS, BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
 import {
   errorResponse,
@@ -40,6 +41,10 @@ Deno.serve(async (req) => {
     return ok();
   } catch (err) {
     console.error("handler failed", String(err));
+    await reportError("uhm-telegram-booking", job ? "job" : "webhook", err, {
+      update,
+      ...(job ? { impact: "یادآوری‌های رزرو ارسال نشدن." } : {}),
+    });
     if (!job) {
       try {
         const chat = update?.message?.chat?.id || update?.callback_query?.message?.chat?.id;

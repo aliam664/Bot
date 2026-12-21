@@ -39,6 +39,8 @@ export type AskResult =
     exhausted: boolean;
     /** No slot could even be tried (all resting, or this tier's share of the limits is used up). */
     untried?: boolean;
+    /** Why the tried slots failed («gemini · gemini-3.5-flash-lite: rate · 429 …», keys removed). */
+    errors?: string[];
   };
 
 /**
@@ -184,6 +186,7 @@ export async function complete(messages: RichMessage[], o: CompleteOptions = ANS
   const streaming = !!(o.raceAfterMs || o.onText);
   const queue = [...list];
   let tried = 0;
+  const errors: string[] = [];
   let done = false;
   let leader: Run | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -292,6 +295,7 @@ export async function complete(messages: RichMessage[], o: CompleteOptions = ANS
         }
         : classify(p, r.status, r.headers, r.body);
       console.error("ai slot failed", c.provider, c.model, v.outcome, r.status);
+      if (errors.length < 6) errors.push(`${c.provider} · ${c.model}: ${redact(v.reason || v.outcome, c.secret)}`);
       await record(c, v.outcome, v.until, v.reason);
     }
     if (done || (leader && leader !== run)) return; // another slot is answering
@@ -308,7 +312,12 @@ export async function complete(messages: RichMessage[], o: CompleteOptions = ANS
   if (res) return res;
   if (o.signal?.aborted) return { ok: false, exhausted: false };
   const cap = await rpc("capacity").catch(() => null);
-  return { ok: false, exhausted: !cap || Number(cap.available) === 0, ...(tried === 0 ? { untried: true } : {}) };
+  return {
+    ok: false,
+    exhausted: !cap || Number(cap.available) === 0,
+    ...(tried === 0 ? { untried: true } : {}),
+    ...(errors.length ? { errors } : {}),
+  };
 }
 
 // ─── adding / testing a key ──────────────────────────────────────────────────────────

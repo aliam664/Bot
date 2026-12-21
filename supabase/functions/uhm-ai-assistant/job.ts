@@ -51,27 +51,27 @@ export async function runJob() {
   const reminders = await runReminders();
   const losses = await runStickerLosses().catch((e) => (console.error("ai sticker losses", String(e)), 0));
   const stickers = await rpc("sticker_learn_due").catch(() => false);
-  if (stickers) await background(() => runStickerLearning().then(() => undefined));
-  if (drafts) await background(() => runLearn());
-  if (week) await background(() => runPhotoWeek());
+  if (stickers) await background(() => runStickerLearning().then(() => undefined), { part: "sticker learning" });
+  if (drafts) await background(() => runLearn(), { part: "kb drafts" });
+  if (week) await background(() => runPhotoWeek(), { part: "photo of the week" });
   const rescore = await rpc("photo_rescore_due").catch(() => false);
-  if (rescore) await background(() => runPhotoRescore().then(() => undefined));
+  if (rescore) await background(() => runPhotoRescore().then(() => undefined), { part: "photo rescore" });
   const [insight, cleanup, health, weekly] = await Promise.all([
     rpc("insight_due").catch(() => false),
     rpc("unanswered_dirty_due").catch(() => false),
     rpc("health_due").catch(() => false),
     rpc("weekly_due").catch(() => false),
   ]);
-  if (health) await background(() => runHealth().then(() => undefined));
-  if (weekly) await background(() => runWeekly().then(() => undefined));
-  if (cleanup) await background(() => runUnansweredClean().then(() => undefined));
-  if (insight) await background(() => runInsight().then(() => undefined));
+  if (health) await background(() => runHealth().then(() => undefined), { part: "health check" });
+  if (weekly) await background(() => runWeekly().then(() => undefined), { part: "weekly report" });
+  if (cleanup) await background(() => runUnansweredClean().then(() => undefined), { part: "unanswered clean" });
+  if (insight) await background(() => runInsight().then(() => undefined), { part: "member insight" });
   if (learn || vectors) {
     knowledge = !!learn;
     await background(async () => {
       if (learn) await runKnowledge();
       if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
-    });
+    }, { part: "knowledge base" });
   }
   return {
     ...waiting,
@@ -91,7 +91,7 @@ export async function runJob() {
 }
 
 export async function runAutoJob() {
-  await background(() => runAuto());
+  await background(() => runAuto(), { part: "auto answers" });
   return { auto: true };
 }
 
@@ -99,7 +99,7 @@ export async function runAutoJob() {
 export async function runTrialJob(body: any) {
   const hours = Math.min(Math.max(Number(body?.hours) || 24 * 7, 1), 24 * 14);
   const ai = Math.min(Math.max(Number(body?.ai ?? 20) || 0, 0), 40);
-  await background(() => runTrial({ hours, ai }));
+  await background(() => runTrial({ hours, ai }), { part: "auto trial" });
   return { trial: true, hours, ai };
 }
 

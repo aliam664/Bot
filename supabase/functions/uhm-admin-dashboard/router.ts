@@ -1,5 +1,6 @@
 // Routes one Telegram update. Returns { handled } so uhm-group-fun knows whether to
 // continue down the webhook chain.
+import { ReportedError } from "../_shared/alert.ts";
 import { commandRegex } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { forwardUpdate } from "../_shared/http.ts";
@@ -37,7 +38,8 @@ export async function handleUpdate(u: any): Promise<{ handled: boolean }> {
   if (chainCandidate) {
     try {
       const cr = await forwardUpdate(WORDCHAIN, u);
-      if (!cr.ok) throw Error("wordchain service unavailable");
+      if (cr.status === 500) throw new ReportedError("wordchain service unavailable"); // it told the admins
+      if (!cr.ok) throw Error(`wordchain service unavailable (${cr.status})`);
       if ((await cr.json()).handled) return { handled: true };
     } catch (e) {
       console.error("wordchain forwarding failed", String(e));
@@ -52,7 +54,8 @@ export async function handleUpdate(u: any): Promise<{ handled: boolean }> {
   }
   if (q?.data?.startsWith("ad:race:")) {
     const cr = await forwardUpdate(WORDCHAIN, u);
-    if (!cr.ok) throw Error("race callback forwarding failed");
+    if (cr.status === 500) throw new ReportedError("race callback forwarding failed"); // it told the admins
+    if (!cr.ok) throw Error(`race callback forwarding failed (${cr.status})`);
     return { handled: !!(await cr.json()).handled };
   }
   if (q?.data?.startsWith("ad:")) {
