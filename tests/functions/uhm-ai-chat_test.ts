@@ -263,13 +263,119 @@ Deno.test("chat: an Assetto Corsa question uses the cards (👍/👎 + hit), wit
   assertEquals(rpcBodies(none, "kb_unanswered_add")[0].p_question, "فلان مود عجیب کار نمیکنه چرا");
 });
 
-Deno.test("chat: no AI slot → a short busy line, nothing remembered", async () => {
+Deno.test("chat: no AI slot and nothing in the reply bank → a short busy line, nothing remembered", async () => {
+  const q = "نظرت درباره بارون چیه";
+  const t = await run({
+    request: { headers: hook, body: tag(q) },
+    db: { ...chatDb([q]), "rpc:uhm_ai_candidates": [], "rpc:uhm_ai_capacity": { available: 0 } },
+  });
+  assert(groupSends(t)[0].text.includes("چند دقیقه دیگه"));
+  assertEquals(rpcBodies(t, "chat_reply").length, 0);
+  assertEquals(rpcBodies(t, "bank_find")[0].p_norm, "نظرت درباره بارون چیه");
+});
+
+// ─── the reply bank ──────────────────────────────────────────────────────────────────
+Deno.test("bank: a good general reply is kept with its sentence (the member's name → {name})", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("سلاااام، چطوری؟؟") },
+    db: chatDb(["سلاااام، چطوری؟؟"]),
+    http: { "generativelanguage.googleapis.com": out({ reply: "سلام Ali! توپ توپم 😎 تو چطوری؟" }) },
+  });
+  const kept = rpcBodies(t, "bank_add");
+  assertEquals(kept.length, 1);
+  assertEquals(kept[0].p_norm, "سلام چطوری");
+  assertEquals(kept[0].p_prompt, "سلاااام، چطوری؟؟");
+  assertEquals(kept[0].p_answer, "سلام {name}! توپ توپم 😎 تو چطوری؟");
+  assertEquals([kept[0].p_chat, kept[0].p_user, kept[0].p_route, kept[0].p_finglish], [GROUP, 501, "chat", false]);
+});
+
+Deno.test("bank: personal, card, action and context-only replies are not kept", async () => {
+  const cases: [string, Record<string, unknown>][] = [
+    ["چی ازم یادته درباره سیستمم", { reply: "یادمه کارت گرافیکت 3060ـه" }],
+    ["آره", { reply: "باشه پس 😎" }],
+    ["یه وردل بیار", { reply: "اینم وردل!", act: { type: "game", game: "wordle" } }],
+    ["ساعت چنده", { reply: "الان ساعت ۱۳:۳۰ـه" }],
+  ];
+  for (const [text, v] of cases) {
+    const t = await run({
+      request: { headers: hook, body: tag(text) },
+      db: chatDb([text]),
+      http: { "generativelanguage.googleapis.com": out(v) },
+    });
+    assertEquals(rpcBodies(t, "bank_add").length, 0, text);
+  }
+});
+
+Deno.test("bank: every model fails → a kept answer for the same sentence, sent as a normal chat reply", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("سلام چطوریییی") },
+    db: chatDb(["سلام چطوریییی"], {}, {
+      "rpc:uhm_ai_bank_find": {
+        on: true,
+        items: [
+          { id: 4, norm: "سلام چطوری", answer: "سلام {name}! توپ توپم 😎", used: 3 },
+          { id: 5, norm: "بارون میاد", answer: "☔️ عشقه" },
+        ],
+      },
+    }),
+    http: {
+      "generativelanguage.googleapis.com": { __status: 500, __text: "boom" },
+      "api.groq.com": { __status: 503, __text: "over capacity" },
+    },
+  });
+  assertEquals(groupSends(t).map((b) => b.text), ["سلام Ali! توپ توپم 😎"]);
+  assertEquals(rpcBodies(t, "bank_use"), [{ p_id: 4 }]);
+  assertEquals(rpcBodies(t, "chat_reply")[0].p_kind, "bank"); // remembered: a reply to it is a chat turn
+  assertEquals(rpcBodies(t, "bank_add").length, 0); // never kept again
+});
+
+Deno.test("bank: nothing kept but a greeting → a friendly ready answer instead of «try again»", async () => {
   const t = await run({
     request: { headers: hook, body: tag("سلام") },
     db: { ...chatDb(["سلام"]), "rpc:uhm_ai_candidates": [], "rpc:uhm_ai_capacity": { available: 0 } },
   });
-  assert(groupSends(t)[0].text.includes("چند دقیقه دیگه"));
-  assertEquals(rpcBodies(t, "chat_reply").length, 0);
+  const said = groupSends(t)[0].text;
+  assert(!said.includes("چند دقیقه دیگه") && !said.includes("{name}"), said);
+  assertEquals(rpcBodies(t, "chat_reply")[0].p_kind, "canned");
+});
+
+Deno.test("bank: «فراموشم کن» removes the member's kept sentences too", async () => {
+  const t = await run({
+    request: { headers: hook, body: tag("فراموشم کن") },
+    db: { ...chatDb(["فراموشم کن"]), "rpc:uhm_ai_memory_forget": false, "rpc:uhm_ai_bank_forget": 3 },
+  });
+  assertEquals(rpcBodies(t, "bank_forget"), [{ p_user: 501 }]);
+  assert(!groupSends(t)[0].text.includes("چیزی ازت"), groupSends(t)[0].text);
+});
+
+Deno.test("panel: «🗂 حافظه‌ی جواب‌ها» shows the numbers, deletes one, switches off, clears after asking", async () => {
+  const view = {
+    on: true,
+    total: 2,
+    sentences: 2,
+    served: 5,
+    embedded: 1,
+    today_bank: 2,
+    today_canned: 1,
+    offset: 0,
+    items: [{ id: 9, prompt: "سلام چطوری", answer: "سلام {name}! 😎", saved: 3, used: 4 }],
+  };
+  const db = { "rpc:uhm_ai_bank_view": view, "rpc:uhm_ai_bank_delete": true, "rpc:uhm_ai_bank_clear": 2 };
+  const cb = (data: string) => callback(data, { chat: privateChat(ADMIN), from: user(ADMIN) });
+  const open = await run({ request: { headers: hook, body: cb("ai:rb") }, db });
+  const shown = tgCalls(open, "editMessageText")[0];
+  assert(shown.text.includes("حافظه‌ی جواب‌ها") && shown.text.includes("‹اسم›"), shown.text);
+  assert(shown.text.includes("امروز ۲"), "today from the bank");
+  const data = shown.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+  assert(data.includes("ai:rb:d:9:0") && data.includes("ai:rb:x") && data.includes("ai:rb:t:0"), data.join());
+  const del = await run({ request: { headers: hook, body: cb("ai:rb:d:9:0") }, db });
+  assertEquals(rpcBodies(del, "bank_delete"), [{ p_id: 9 }]);
+  const off = await run({ request: { headers: hook, body: cb("ai:rb:t:0") }, db });
+  assertEquals(rpcBodies(off, "bank_set"), [{ p_on: false }]);
+  const ask = await run({ request: { headers: hook, body: cb("ai:rb:x") }, db });
+  assertEquals(rpcBodies(ask, "bank_clear").length, 0);
+  const yes = await run({ request: { headers: hook, body: cb("ai:rb:xy") }, db });
+  assertEquals(rpcBodies(yes, "bank_clear").length, 1);
 });
 
 // ─── behaviour ───────────────────────────────────────────────────────────────────────

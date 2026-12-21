@@ -42,6 +42,8 @@ const ROUTE_LABEL: Record<string, string> = {
   bot: "راهنمای ربات",
   ac: "اسِتو کورسا",
   bored: "پیشنهاد بازی",
+  bank: "از حافظه‌ی جواب‌ها",
+  canned: "جواب آماده",
 };
 
 const STEPS: Record<string, { field: string; param: string; step: number; min: number; max: number }> = {
@@ -67,7 +69,7 @@ export function chatView(v: any, note = "") {
 ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها هم کار نمی‌کنن.\n\n" : ""}💬 <b>گپ با ربات:</b> ${
     s.chat === "on" ? "✅ روشن" : "⏸ خاموش"
   }
-با تگ @UHM009_BOT یا ریپلای روی هر پیام دستیار، بدون فاصله و بدون سهمیه‌ی سوال جواب می‌ده.
+با تگ @UHM009_BOT یا ریپلای روی هر پیام ربات (جواب‌هاش، جدول، بازی‌ها، خوش‌آمد…)، بدون فاصله و بدون سهمیه‌ی سوال جواب می‌ده. وقتی هوش مصنوعی در دسترس نیست از «🗂 حافظه‌ی جواب‌ها» جواب می‌ده.
 🚦 سقف پنهان روزانه: هر نفر ${faNum(s.user_daily)} · کل گروه ${faNum(s.group_daily)}
 🧹 پاک شدن جواب‌های گپ بعد از ${faNum(s.keep)} دقیقه
 
@@ -130,6 +132,7 @@ ${s.enabled === false ? "⚠️ دستیار خاموشه؛ این بخش‌ها
       ...(showRow.length ? [showRow.slice(0, 4), showRow.slice(4)].filter((r) => r.length) : []),
       ...(removeRow.length ? [removeRow.slice(0, 4), removeRow.slice(4)].filter((r) => r.length) : []),
       [b("🗑 حذف عکس با لینک", "ai:ch:rl"), b("🧹 پاک کردن حافظه‌ها", "ai:ch:wipe")],
+      [b("🗂 حافظه‌ی جواب‌ها", "ai:rb")],
       [b("🔄 بروزرسانی", "ai:ch"), b("« پنل", "ai:p")],
     ]),
   };

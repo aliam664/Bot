@@ -27,6 +27,7 @@ import { rpc, sendAssistant, sendGroup } from "./clients.ts";
 import { reminderText } from "./actions.ts";
 import { runKnowledge } from "./kb_learn.ts";
 import { embedPendingCards } from "./embed.ts";
+import { embedPendingBank } from "./bank.ts";
 import { NOTICE_KEEP_MIN, TAGS_PER_MESSAGE } from "./config.ts";
 import { esc } from "./text.ts";
 import { runPhotoRescore, runPhotoWeek } from "./photo_score.ts";
@@ -73,10 +74,14 @@ export async function runJob() {
       if (learn || vectors) await embedPendingCards(); // also the cards this run has just made
     }, { part: "knowledge base" });
   }
+  // the reply bank's new sentences (meaning search when the AI is down)
+  const bankVectors = await rpc("bank_emb_due").catch(() => false);
+  if (bankVectors) await background(() => embedPendingBank().then(() => undefined), { part: "حافظه‌ی جواب‌ها" });
   return {
     ...waiting,
     knowledge,
     embeddings: !!vectors,
+    bank_embeddings: !!bankVectors,
     drafts: !!drafts,
     photo_week: !!week,
     rescore: !!rescore,

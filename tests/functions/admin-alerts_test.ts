@@ -33,6 +33,8 @@ const SEND = { send: true, repeats: 0, total: 1 };
 const gemini = { key_id: 1, provider: "gemini", model: "gemini-3.5-flash-lite", secret: FAKE.gemini };
 const groq = { key_id: 2, provider: "groq", model: "openai/gpt-oss-120b", secret: FAKE.groq };
 const tag = (text: string) => groupMsg(`@UHM009_BOT ${text}`);
+/** Nothing in the reply bank and no ready answer for it (a greeting would get one). */
+const Q = "نظرت درباره بارون چیه";
 const chatDb = (extra: Record<string, unknown> = {}) => ({
   "rpc:uhm_ai_chat_push": { id: 91 },
   "rpc:uhm_ai_chat_claim": {
@@ -40,7 +42,7 @@ const chatDb = (extra: Record<string, unknown> = {}) => ({
     chat_id: GROUP,
     user_id: 501,
     message_id: 777,
-    texts: ["سلام"],
+    texts: [Q],
     memory: [],
     mod: "on",
     keep: 15,
@@ -57,7 +59,7 @@ const broken = {
 // ─── the assistant ───────────────────────────────────────────────────────────────────
 Deno.test("alerts: every AI model fails in a chat → the member hears it, both admins get one alert", async () => {
   const t = await run(ai, "uhm-ai-assistant", {
-    request: { headers: hook, body: tag("سلام") },
+    request: { headers: hook, body: tag(Q) },
     db: chatDb({ "rpc:uhm_alert_take": SEND }),
     http: broken,
   });
@@ -70,7 +72,7 @@ Deno.test("alerts: every AI model fails in a chat → the member hears it, both 
   assert(text.includes("همه‌ی مدل‌های هوش مصنوعی که امتحان شدن خطا دادن"), "what happened");
   assert(text.includes("groq") && text.includes("gemini"), "which models failed (details)");
   assert(text.includes("به کاربر گفته شد"), "the member was told");
-  assert(text.includes("Ali") && text.includes("سلام"), "who and what");
+  assert(text.includes("Ali") && text.includes(Q), "who and what");
   assert(!text.includes(FAKE.gemini), "never a key");
   assertEquals(admins[0].parse_mode, "HTML");
   assertEquals(admins[0].reply_markup.inline_keyboard[0].map((b: any) => b.callback_data), [
@@ -81,9 +83,25 @@ Deno.test("alerts: every AI model fails in a chat → the member hears it, both 
   assertEquals([take.p_fn, take.p_part, take.p_cooldown], ["uhm-ai-assistant", "chat", 600]);
 });
 
+Deno.test("alerts: every model fails but the reply bank answers → the member gets it, the admins read so", async () => {
+  const t = await run(ai, "uhm-ai-assistant", {
+    request: { headers: hook, body: tag(Q) },
+    db: chatDb({
+      "rpc:uhm_alert_take": SEND,
+      "rpc:uhm_ai_bank_find": { on: true, items: [{ id: 7, norm: "نظرت درباره بارون چیه", answer: "بارون عشقه ☔️" }] },
+    }),
+    http: broken,
+  });
+  const member = tgCalls(t, "sendMessage").filter((b) => b.chat_id === GROUP);
+  assertEquals(member.map((b) => b.text), ["بارون عشقه ☔️"]);
+  const text = adminSends(t)[0].text;
+  assert(text.includes("از حافظه‌ی جواب‌ها جواب داد"), "what the member got instead");
+  assert(!text.includes("به کاربر گفته شد"), "the member was not told about a problem");
+});
+
 Deno.test("alerts: the same failure within its cooldown → counted, no message", async () => {
   const t = await run(ai, "uhm-ai-assistant", {
-    request: { headers: hook, body: tag("سلام") },
+    request: { headers: hook, body: tag(Q) },
     db: chatDb({ "rpc:uhm_alert_take": { send: false, pending: 3 } }),
     http: broken,
   });
@@ -93,7 +111,7 @@ Deno.test("alerts: the same failure within its cooldown → counted, no message"
 
 Deno.test("alerts: the repeats since the last alert are in the next one", async () => {
   const t = await run(ai, "uhm-ai-assistant", {
-    request: { headers: hook, body: tag("سلام") },
+    request: { headers: hook, body: tag(Q) },
     db: chatDb({ "rpc:uhm_alert_take": { send: true, repeats: 4, total: 9 } }),
     http: broken,
   });
@@ -102,7 +120,7 @@ Deno.test("alerts: the repeats since the last alert are in the next one", async 
 
 Deno.test("alerts: the database is down → the alert still goes out (counted in the worker)", async () => {
   const t = await run(ai, "uhm-ai-assistant", {
-    request: { headers: hook, body: tag("سلام") },
+    request: { headers: hook, body: tag(Q) },
     db: chatDb({ "rpc:uhm_alert_take": { __status: 503, __text: "down" } }),
     http: broken,
   });
@@ -111,7 +129,7 @@ Deno.test("alerts: the database is down → the alert still goes out (counted in
 
 Deno.test("alerts: a crash inside a chat turn → «یه مشکلی پیش اومد» to the member + the admins", async () => {
   const t = await run(ai, "uhm-ai-assistant", {
-    request: { headers: hook, body: tag("سلام") },
+    request: { headers: hook, body: tag(Q) },
     db: chatDb({
       "rpc:uhm_ai_chat_claim": { ok: true, texts: { not: "a list" }, memory: [] }, // .map is not a function
       "rpc:uhm_alert_take": SEND,

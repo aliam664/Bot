@@ -1,8 +1,8 @@
-// Chat in groups («💬 گپ»): a tag of @UHM009_BOT or a reply to ANY message the assistant
-// sent is a chat turn — no question words needed, no gap between messages, not cached and not
-// counted against the 5 questions a day (hidden caps per member / group instead, see the
-// panel). Replies to the games' messages still go to the games (the database only knows the
-// assistant's own messages).
+// Chat in groups («💬 گپ»): a tag of @UHM009_BOT or a reply to ANY message of the bot (its
+// own replies, but also the score table, a game board, the welcome, the guide …) is a chat
+// turn — no question words needed, no gap between messages, not counted against the 5
+// questions a day (hidden caps per member / group instead, see the panel). The games' moves
+// never get here: uhm-wordle, the number games and the word chain take them earlier.
 //
 //   push     the message is stored as pending (uhm_ai_chat_push); "typing…" at once
 //   debounce a message that looks finished (a question mark, «!», an emoji, a sticker, a
@@ -36,6 +36,10 @@
 //            admins marked so) — never under technical help, moderation or a sad message.
 //            A sticker sent as a reply to the bot is a chat turn too («[استیکر 😂: …]»).
 //   reply    the message the member replied to goes into the prompt («پیامی که … ریپلای کرده»)
+//   bank     every general reply is kept with its sentence (bank.ts); when no AI model can
+//            answer (limits / tokens used up, every model failing, an unusable answer) the
+//            bot answers from those kept replies — or a ready one for a greeting / thanks —
+//            instead of «try again» (the admins are still told, with what was said).
 import { alertAdmins } from "../_shared/alert.ts";
 import { aiFailed } from "./alerts.ts";
 import { hasSetup, setupLine } from "./insight.ts";
@@ -67,6 +71,7 @@ import { complete, type CompleteOptions } from "./pool.ts";
 import { liveMode, LiveReply } from "./live.ts";
 import { clip, faNum } from "./text.ts";
 import { isPre, runPost, runPre, tehranStamp } from "./actions.ts";
+import { type Fallback, fallbackReply, keepReply } from "./bank.ts";
 import {
   FORGOT_TEXT,
   isFinglish,
@@ -120,7 +125,7 @@ export interface ChatTrigger {
   /** The text without the tag. */
   text: string;
   mentioned: boolean;
-  /** The replied message when it is the bot's (the database decides if it is the assistant's). */
+  /** The replied message when it is the bot's (any of its messages). */
   replyTo: number | null;
   /** A sticker sent as a reply to the bot (its text is «[استیکر …]»). */
   sticker?: boolean;
@@ -250,6 +255,16 @@ export const sameText = (a: string, b: string) => {
   return !!n(a) && n(a) === n(b);
 };
 
+/** The replied text (repliedText: spaces folded, 200 chars) is this message of the bot. */
+export const sameQuote = (said: string, quoted: string) =>
+  String(said || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 200) === quoted;
+
+/** What the admins read when the member got an answer from the bank instead. */
+export const bankImpact = (fb: Fallback) =>
+  fb.kind === "bank"
+    ? `ربات به‌جاش از حافظه‌ی جواب‌ها جواب داد («${clip(fb.matched || "", 40)}» → «${clip(fb.text, 80)}»).`
+    : `ربات به‌جاش یه جواب آماده داد («${clip(fb.text, 80)}»).`;
+
 /** Asking for one more round / game is meant to be repeated («یه دست دیگه», «یکی دیگه»…). */
 export const AGAIN_OK =
   /(?:یه|یک|1)\s*(?:دست|دور|بازی|راند|سوال|کلمه|وردل|دوز|کوییز|کوئیز)\s*(?:ی\s*)?دیگه|یکی\s*دیگه|دوباره\s*(?:بازی|بزنیم|بریم)|\bagain\b|\brematch\b/iu;
@@ -335,9 +350,10 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   // «چی ازم یادته؟» / «فراموشم کن»: no AI needed
   if (text && isMemoryForget(text)) {
     const gone = await rpc("memory_forget", { p_user: m.from.id }).catch(() => false);
+    const kept = Number(await rpc("bank_forget", { p_user: m.from.id }).catch(() => 0)) || 0;
     await rpc("note", { p_what: "memory_forget" }).catch(() => null);
-    return void (await sendGroup(replyBody(m, target, gone ? FORGOT_TEXT : NOTHING_TO_FORGET), keepMin).catch(() =>
-      null
+    return void (await sendGroup(replyBody(m, target, gone || kept ? FORGOT_TEXT : NOTHING_TO_FORGET), keepMin).catch(
+      () => null,
     ));
   }
   if (text && isMemoryShow(text)) {
@@ -418,6 +434,23 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     return done !== "none";
   };
 
+  /**
+   * No AI answer: a kept reply to the same / a similar sentence, or a ready one for a greeting.
+   * Sent like a normal reply (a reply to it is again a chat turn). Null = nothing fits.
+   */
+  const fromBank = async (): Promise<Fallback | null> => {
+    if (!text || again) return null;
+    const fb = await fallbackReply(text, {
+      finglish,
+      name: profile?.nick || ctx.name,
+      avoid: memory.filter((x) => x.role === "bot").slice(-3).map((x) => x.text),
+    });
+    if (!fb) return null;
+    const sent = await finish(fb.text, fb.kind);
+    // counted by chat_reply as chat_bank / chat_canned (the panel's «امروز»)
+    return sent?.message_id ? fb : null;
+  };
+
   await typing(m);
   // Live: the reply shows while it is written — not for a repeated text (the reply may be
   // dropped), a vulgar one (the back-up filter may punish) or a sticker request.
@@ -436,8 +469,9 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     await shown();
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: res.exhausted ? "chat_busy" : "chat_fail" }).catch(() => null);
-    await say(res.exhausted ? BUSY_TEXT : FAIL_TEXT);
-    await aiFailed("chat", res, m);
+    const fb = await fromBank();
+    if (!fb) await say(res.exhausted ? BUSY_TEXT : FAIL_TEXT);
+    await aiFailed("chat", res, m, !fb, fb ? bankImpact(fb) : undefined);
     return;
   }
   const timing = () =>
@@ -460,13 +494,15 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
     await shown();
     if (isRude(text) && (await punishRude("فحش رکیک به ربات"))) return;
     await rpc("note", { p_what: "chat_fail" }).catch(() => null);
-    await say(FAIL_TEXT);
+    const fb = await fromBank();
+    if (!fb) await say(FAIL_TEXT);
     await alertAdmins("uhm-ai-assistant", {
       part: "chat",
       error: "جواب هوش مصنوعی قابل استفاده نبود (خالی یا خراب)",
       detail: `${res.provider} · ${res.model}: ${clip(res.text.replace(/\s+/g, " "), 160)}`,
       message: m,
-      told: true,
+      told: !fb,
+      ...(fb ? { impact: bankImpact(fb) } : {}),
       cooldownMin: 30,
     });
     return;
@@ -563,6 +599,19 @@ export async function runChat(m: any, t: ChatTrigger, pendingId: number) {
   }
   if (!sent?.message_id) return;
   if (out.act && !isPre(out.act)) await runPost(m, out.act, Number(sent.message_id));
+  if (reply) {
+    await keepReply({
+      prompt: text,
+      reply,
+      route: out.route,
+      mod: out.mod,
+      act: out.act,
+      again,
+      quotedOther: !!quotedText && !memory.some((x) => x.role === "bot" && sameQuote(x.text, quotedText)),
+      notes: notes.length,
+      cards: used.length,
+    }, { chat: m.chat.id, user: m.from.id, finglish, names: [ctx.name, profile?.nick, playerName(m.from)] });
+  }
   try {
     if (used.length) {
       const withPhotos = used.find((x) => x.photos?.length);
