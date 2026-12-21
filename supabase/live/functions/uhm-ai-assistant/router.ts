@@ -174,6 +174,7 @@ export async function handleUpdate(u: any): Promise<boolean> {
         p_text: clip(ct.text, 1200),
         p_reply_to: ct.replyTo,
         p_mentioned: ct.mentioned,
+        p_any_bot: true, // a reply to any bot message (a game board, the score table…) is a chat turn
       }).catch(() => null);
       if (push?.ignored) return true; // 30 s without answers (moderation)
       if (push?.id) {

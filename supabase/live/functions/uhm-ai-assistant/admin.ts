@@ -13,6 +13,7 @@ import { clip, esc, faNum, keyHint, sha256Hex, tehranTime } from "./text.ts";
 import { homeView, kbCallback, kbSessionMessage } from "./kb_admin.ts";
 import { autoCallback, autoSessionMessage, autoView } from "./auto_admin.ts";
 import { chatCallback, chatSessionMessage, chatView, unmuteCallback } from "./chat_admin.ts";
+import { bankCallback } from "./bank_admin.ts";
 import { stickerCallback, stickerPrivate, stickerSessionMessage, stickerView } from "./sticker_admin.ts";
 import { notProblemCallback } from "./auto.ts";
 import { healthView, runHealth } from "./health.ts";
@@ -570,6 +571,7 @@ export async function handleCallback(q: any) {
   if (action.startsWith("kb")) return kbCallback(q, data.split(":").slice(1));
   if (action === "au") return autoCallback(q, data.split(":").slice(2));
   if (action === "ch") return chatCallback(q, data.split(":").slice(2));
+  if (action === "rb") return bankCallback(q, data.split(":").slice(2));
   if (action === "st") return stickerCallback(q, data.split(":").slice(2));
   if (action === "um") return unmuteCallback(q, data.split(":").slice(2));
   if (action === "un") return unansweredCallback(q, data.split(":").slice(2));
