@@ -2,6 +2,7 @@
 import { SERVICE_ROLE_KEY, SUPABASE_URL } from "../_shared/env.ts";
 import { createRpc } from "../_shared/supabase.ts";
 import { isNotModified, postTelegram } from "../_shared/telegram.ts";
+import { reportError } from "../_shared/alert.ts";
 
 /** Call any SQL function by its full name, e.g. rpc("uhm_wd_start", {...}). */
 export const rpc = createRpc(
@@ -30,12 +31,15 @@ export async function tg(method: string, b: Record<string, unknown>) {
   return j.result;
 }
 
-/** Await p; on error log it under `tag` (when given) and return null. */
+/** Await p; on error log it under `tag` (when given), tell the admins and return null. */
 export const quiet = async <T>(p: Promise<T>, tag = ""): Promise<T | null> => {
   try {
     return await p;
   } catch (e) {
-    if (tag) console.error(tag, String(e));
+    if (tag) {
+      console.error(tag, String(e));
+      await reportError("uhm-wordle", tag, e);
+    }
     return null;
   }
 };

@@ -27,7 +27,7 @@ export async function tg(method: string, body: Record<string, any>): Promise<any
     if (method === "editMessageText" && isNotModified(data)) return null;
     if (method === "deleteMessage" && isAlreadyDeleted(res.status, data?.description)) return null;
     console.error("ai telegram", method, res.status, data?.description || "");
-    throw Error(`telegram ${res.status}`);
+    throw Error(`telegram ${res.status}${data?.description ? `: ${String(data.description).slice(0, 160)}` : ""}`);
   }
   return data.result;
 }

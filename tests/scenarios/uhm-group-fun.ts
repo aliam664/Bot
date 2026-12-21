@@ -224,12 +224,14 @@ export const scenarios: Scenario[] = [
   }),
   S("setup bad action", { headers: setup, body: { action: "x" } }),
   S("setup failure", { headers: setup, body: { action: "probe" } }, {
+    changes: "admin alert on failure",
     fn: { "uhm-dooz-gateway": "Error" },
   }),
   S("dashboard handles private /dashboard", T(privateMsg(111, "/dashboard")), {
     fn: { "uhm-admin-dashboard": { handled: true } },
   }),
   S("dashboard down for /dashboard", T(privateMsg(111, "/dashboard")), {
+    changes: "admin alert on failure",
     fn: { "uhm-admin-dashboard": { __status: 500, __text: "Error" } },
   }),
   S("dashboard declines private /admin -> forward", T(privateMsg(111, "/admin@UHM009_BOT"))),
@@ -260,6 +262,7 @@ export const scenarios: Scenario[] = [
     },
   ),
   S("dashboard down for group msg -> continue", T(groupMsg("hello")), {
+    changes: "admin alert on failure",
     fn: { "uhm-admin-dashboard": { __status: 500, __text: "x" } },
   }),
   S("dashboard handles group msg", T(groupMsg("/chain")), {
@@ -270,7 +273,10 @@ export const scenarios: Scenario[] = [
   }),
   S("plain group text forwarded", T(groupMsg("سلام", replyTo(user(777))))),
   S("reply to bot not synced", T(groupMsg("سلام", replyTo(bot)))),
-  S("forward to dooz fails", T(groupMsg("hello")), { fn: { "uhm-dooz-gateway": "Error" } }),
+  S("forward to dooz fails", T(groupMsg("hello")), {
+    changes: "admin alert on failure",
+    fn: { "uhm-dooz-gateway": "Error" },
+  }),
   S("bot sender forwarded", T(groupMsg("/quiz", { from: bot }))),
   S("private text forwarded", T(privateMsg(501, "hello"))),
   // fun commands
@@ -298,6 +304,7 @@ export const scenarios: Scenario[] = [
     db: { "rpc:uhm_fun_start": { round: rounds.number_open_empty }, "rpc:uhm_fun_attach": true },
   }),
   S("/either attach fails", T(groupMsg("/either")), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_fun_start": { round: rounds.either_open }, "rpc:uhm_fun_attach": false },
   }),
   ...["already_open", "cooldown", "exhausted", "other"].map((e) =>
@@ -351,6 +358,7 @@ export const scenarios: Scenario[] = [
   S("دوئل to topic creation message", T(groupMsg("دوئل", replyTo(user(777), { forum_topic_created: { name: "t" } })))),
   S("/duel no target", T(groupMsg("/duel"))),
   S("دوئل mention stake room", T(groupMsg("دوئل @reza_99 50 تاس")), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_duel_create": { duel: duels.setup_big }, "rpc:uhm_duel_attach": false },
   }),
   S(
@@ -554,6 +562,7 @@ export const scenarios: Scenario[] = [
     },
   }),
   S("duel roll dice send fails", T(callback("duel:roll:41")), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_duel_claim_roll": { ok: true } },
     tg: { sendDice: { __status: 400, __body: { ok: false, description: "no" } } },
   }),
@@ -577,6 +586,7 @@ export const scenarios: Scenario[] = [
     db: { "rpc:uhm_duel_rematch": { duel: duels.waiting }, "rpc:uhm_duel_attach": true },
   }),
   S("duel rematch attach fails", T(callback("duel:rematch:41")), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_duel_rematch": { duel: duels.waiting }, "rpc:uhm_duel_attach": false },
   }),
   S("duel rematch error", T(callback("duel:rematch:41")), {
@@ -677,6 +687,7 @@ export const scenarios: Scenario[] = [
   ),
   S("fun callback in private", T(callback("fun:close:88", { chat: privateChat(501) }))),
   S("fun action db error", T(callback("fun:close:88")), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_fun_action": { __status: 500, __text: "x" } },
   }),
   S("other callback forwarded", T(callback("dz:join:5"))),

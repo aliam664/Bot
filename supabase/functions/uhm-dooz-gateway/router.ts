@@ -1,6 +1,7 @@
 // Routes one Telegram update: "dz:*" buttons and dooz commands in groups, "dzb:*" (👹 غول UHM in
 // groups), inline dooz ("dzi:*" buttons + inline queries); everything else goes on to
 // uhm-analytics-gateway.
+import { ReportedError } from "../_shared/alert.ts";
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { BOT_ID } from "../_shared/env.ts";
@@ -22,7 +23,9 @@ const COMMAND = new RegExp(`^\\/(start|dooz|rank|mystats|doozrules)(?:@${BOT_USE
 async function forward(update: unknown) {
   const r = await forwardUpdate(NEXT, update);
   const t = await r.text();
-  if (!r.ok || t === "Error") throw Error("analytics gateway failed");
+  // its own 500 / "Error": uhm-analytics-gateway (or the one after it) already told the admins
+  if (r.status === 500 || t === "Error") throw new ReportedError("analytics gateway failed");
+  if (!r.ok) throw Error(`analytics gateway failed (${r.status})`);
 }
 
 export async function handleUpdate(u: any) {

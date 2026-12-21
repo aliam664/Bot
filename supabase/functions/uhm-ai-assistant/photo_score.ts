@@ -25,6 +25,7 @@
 //      → realism → focus. The table is never weekly (the group asked for it). Separately, Friday
 //      night three different members (their best photo of the week) get +10 / +6 / +3 league
 //      points (job.ts → runPhotoWeek).
+import { alertAdmins } from "../_shared/alert.ts";
 import { BOT_USERNAME } from "../_shared/bot.ts";
 import { isGroupChat } from "../_shared/chat.ts";
 import { playerName } from "../_shared/text.ts";
@@ -709,7 +710,16 @@ export async function scorePhoto(m: any, t: ScoreTrigger) {
   });
   if (!first) {
     await drop();
-    return tell("😴 الان داورها در دسترس نیستن؛ چند دقیقه دیگه همین عکس رو دوباره بفرست.");
+    await tell("😴 الان داورها در دسترس نیستن؛ چند دقیقه دیگه همین عکس رو دوباره بفرست.");
+    await alertAdmins("uhm-ai-assistant", {
+      part: "photo score",
+      error: "هیچ داور هوش مصنوعی جواب نداد (مدل‌های تصویری در حال استراحت‌ان یا خطا دادن)",
+      message: m,
+      told: true,
+      impact: "عکس نمره نگرفت؛ به عضو گفته شد چند دقیقه دیگه دوباره بفرسته.",
+      cooldownMin: 30,
+    });
+    return;
   }
   if (first.kind !== "showcase") {
     await drop();

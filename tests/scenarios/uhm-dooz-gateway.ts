@@ -51,8 +51,14 @@ export const scenarios: Scenario[] = [
   S("GET rejected", { method: "GET" }),
   S("unauthorized", { body: groupMsg("x") }),
   S("plain group text forwarded", T(groupMsg("hello"))),
-  S("analytics returns Error", T(groupMsg("hello")), { fn: { "uhm-analytics-gateway": "Error" } }),
-  S("analytics 500", T(groupMsg("hello")), { fn: { "uhm-analytics-gateway": { __status: 500, __text: "x" } } }),
+  S("analytics returns Error", T(groupMsg("hello")), {
+    changes: "admin alert on failure",
+    fn: { "uhm-analytics-gateway": "Error" },
+  }),
+  S("analytics 500", T(groupMsg("hello")), {
+    changes: "admin alert on failure",
+    fn: { "uhm-analytics-gateway": { __status: 500, __text: "x" } },
+  }),
   S("bot in group forwarded", T(groupMsg("/dooz", { from: bot }))),
   S("/dooz", T(groupMsg("/dooz")), {
     changes: "invitation keyboard: «🤖 با ربات»",
@@ -96,7 +102,10 @@ export const scenarios: Scenario[] = [
   S("/dooz insufficient", T(groupMsg("/dooz 7", replyTo(user(777)))), {
     db: { "rpc:uhm_dooz_create": { error: "insufficient_points", stake: 7, have: 3 } },
   }),
-  S("/dooz other error", T(groupMsg("/dooz")), { db: { "rpc:uhm_dooz_create": { error: "x" } } }),
+  S("/dooz other error", T(groupMsg("/dooz")), {
+    changes: "admin alert on failure",
+    db: { "rpc:uhm_dooz_create": { error: "x" } },
+  }),
   S("/rank", T(groupMsg("/rank")), {
     db: {
       "rpc:uhm_dooz_standings": {

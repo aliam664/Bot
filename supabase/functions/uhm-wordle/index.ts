@@ -11,6 +11,7 @@
 //
 // With UHM_WD_TEST set the module does not start a server and exposes its internals for tests.
 import { BOT_TOKEN, JOB_SECRET, SERVICE_ROLE_KEY, SUPABASE_URL, WEBHOOK_SECRET } from "../_shared/env.ts";
+import { reportError } from "../_shared/alert.ts";
 import { JOB_HEADER, methodNotAllowed, notConfigured, unauthorized, WEBHOOK_HEADER } from "../_shared/http.ts";
 import { setup, tick } from "./jobs.ts";
 import { handleUpdate } from "./router.ts";
@@ -34,6 +35,9 @@ async function serve(req: Request) {
       return Response.json(b?.action ? await setup(String(b.action)) : await tick());
     } catch (e) {
       console.error("wordle job failed", String(e));
+      await reportError("uhm-wordle", b?.action ? `setup ${String(b.action).slice(0, 20)}` : "tick", e, {
+        impact: "تایمر وردل / مسابقه‌ی سرعت انجام نشد (نوبت‌ها و پایان دورها عقب می‌افتن).",
+      });
       return Response.json({ error: String(e) }, { status: 500 });
     }
   }
@@ -46,7 +50,13 @@ async function serve(req: Request) {
   } catch {
     return new Response("Bad request", { status: 400 });
   }
-  return await handleUpdate(u, raw, hdr);
+  try {
+    return await handleUpdate(u, raw, hdr);
+  } catch (e) {
+    console.error("wordle webhook failed", String(e));
+    await reportError("uhm-wordle", "webhook", e, { update: u });
+    return new Response("Error", { status: 500 });
+  }
 }
 
 if (!Deno.env.get("UHM_WD_TEST")) Deno.serve(serve);

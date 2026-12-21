@@ -108,6 +108,7 @@ const base: Scenario[] = [
     },
   }),
   S("job tick failure", { headers: job, body: {} }, {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_wd_tick_work": { __status: 500, __text: "boom" } },
   }),
   S("job setup hook", { headers: job, body: { action: "hook" } }, { changes: "allowed_updates + inline_query" }),
@@ -258,6 +259,7 @@ const base: Scenario[] = [
     db: { "rpc:uhm_wd_guess": { status: "ok", round: won, reaction: "🏆", finished: true } },
   }),
   S("guess finished, send fails -> edit", tgUpdate(groupMsg("سلامت")), {
+    changes: "admin alert on failure",
     db: {
       "rpc:uhm_wd_guess": { status: "ok", round: round({ state: "lost", answers: ["الف", "ببب"] }), finished: true },
     },
@@ -283,12 +285,16 @@ const base: Scenario[] = [
     db: { "rpc:uhm_wd_guess": { status: "skip" } },
     fn: { "uhm-group-fun": { __status: 500, __text: "Error" } },
   }),
-  S("guess rpc fails", tgUpdate(groupMsg("سلام")), { db: { "rpc:uhm_wd_guess": { __status: 500, __text: "x" } } }),
+  S("guess rpc fails", tgUpdate(groupMsg("سلام")), {
+    changes: "admin alert on failure",
+    db: { "rpc:uhm_wd_guess": { __status: 500, __text: "x" } },
+  }),
   S("plain group text forwarded", tgUpdate(groupMsg("hello there"))),
   S("forwarded message", tgUpdate(groupMsg("وردل", { forward_date: 1 }))),
   S("bot message", tgUpdate(groupMsg("وردل", { from: bot }))),
   S("photo without text", tgUpdate(groupMsg(undefined, { photo: [{ file_id: "x" }] }))),
   S("forward network failure", tgUpdate(groupMsg("hi")), {
+    changes: "admin alert on failure",
     fn: { "uhm-group-fun": { __status: 502, __text: "bad gateway" } },
   }),
   S("callback wd:new", tgUpdate(callback("wd:new")), {
@@ -454,6 +460,7 @@ const acScenarios: Scenario[] = [
   S("ac via_bot: not a word", tgUpdate(groupMsg("hello", { via_bot: { id: 5 } }))),
   S("ac via_bot: private chat forwarded", tgUpdate(privateMsg(501, "سلامت", { via_bot: { id: 5 } }))),
   S("ac via_bot: admins list fails", tgUpdate(groupMsg("سلامت", { from: cheater, via_bot: { id: 5 } })), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_wd_ac_viabot": { hit: true, round_id: 77 }, "rpc:uhm_wd_ac_strike": { ok: true, strike_no: 1 } },
     tg: { getChatAdministrators: { __status: 400, __body: { ok: false } } },
     now: "2026-12-05T10:20:03.000Z", // past the 5-minute admin cache of the earlier scenarios

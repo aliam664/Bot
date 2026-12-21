@@ -214,6 +214,7 @@ export const scenarios: Scenario[] = [
   }),
   S("race new", T(callback("ad:race:new")), { db: { "rpc:uhm_race_create": lobby, "rpc:uhm_race_attach": true } }),
   S("race new attach fails", T(callback("ad:race:new")), {
+    changes: "admin alert on failure",
     db: { "rpc:uhm_race_create": lobby, "rpc:uhm_race_attach": false },
   }),
   ...["already_open", "old_game_open", "cooldown", "x"].map((e) =>
@@ -357,5 +358,8 @@ export const scenarios: Scenario[] = [
   S("legacy: done but no claim", T(groupMsg("بات سیب")), {
     db: { "rpc:uhm_chain_play_active": { state: "done", result: { id: 1 } } },
   }),
-  S("db failure", T(groupMsg("بات سیب")), { db: { "rpc:uhm_race_active": { __status: 500, __text: "x" } } }),
+  S("db failure", T(groupMsg("بات سیب")), {
+    changes: "admin alert on failure",
+    db: { "rpc:uhm_race_active": { __status: 500, __text: "x" } },
+  }),
 ];

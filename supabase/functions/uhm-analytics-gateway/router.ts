@@ -1,5 +1,6 @@
 // Routes one Telegram update: record private messages, admin statistics tools,
 // then pass everything on to uhm-telegram-booking.
+import { ReportedError } from "../_shared/alert.ts";
 import { forwardUpdate } from "../_shared/http.ts";
 import { button, keyboard } from "../_shared/keyboard.ts";
 import { isAdmin } from "./access.ts";
@@ -14,7 +15,9 @@ const NEXT = "uhm-telegram-booking";
 async function forward(update: unknown) {
   const r = await forwardUpdate(NEXT, update);
   const body = await r.text();
-  if (!r.ok || body === "Error") throw Error("main bot failed");
+  // its own "Error": uhm-telegram-booking already told the admins
+  if (r.status === 500 || body === "Error") throw new ReportedError("main bot failed");
+  if (!r.ok) throw Error(`main bot failed (${r.status})`);
 }
 
 export async function handleUpdate(u: any) {
